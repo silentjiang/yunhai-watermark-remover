@@ -1,0 +1,146 @@
+import Foundation
+
+/// 通过内置的 yt-dlp 解析和下载 TikTok
+enum TikTokService {
+    static func ytdlpURL() throws -> URL {
+        if let res = Bundle.main.resourceURL?.appendingPathComponent("yt-dlp"),
+           FileManager.default.isExecutableFile(atPath: res.path) {
+            return res
+        }
+        throw AppError("找不到内置的 yt-dlp。请用 ./build.sh 重新打包（会自动准备 yt-dlp）。")
+    }
+
+    static func fetchInfo(url: URL) async throws -> VideoInfo {
+        let tool = try ytdlpURL()
+        let result = try await ProcessRunner.run(tool, ["-J", "--no-playlist", "--no-warnings", url.absoluteString])
+        guard result.status == 0 else {
+            throw AppError("解析 TikTok 失败：" + ytdlpErrorText(result.stderr))
+        }
+        guard let obj = try? JSONSerialization.jsonObject(with: result.stdout) as? [String: Any] else {
+            throw AppError("解析 TikTok 失败：yt-dlp 返回的数据无法识别")
+        }
+        let id = (obj["id"] as? String) ?? (obj["id"].map { "\($0)" } ?? "unknown")
+        // 优先完整描述（含 #hashtag）；yt-dlp 的 title 可能被截断
+        let desc = (obj["description"] as? String) ?? ""
+        let title = desc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? ((obj["title"] as? String) ?? "") : desc
+        let cover = (obj["thumbnail"] as? String).flatMap(URL.init(string:))
+        let formats = (obj["formats"] as? [[String: Any]]) ?? []
+
+        var candidates: [VideoCandidate] = []
+        for f in formats {
+            guard let fid = f["format_id"] as? String else { continue }
+            let note = ((f["format_note"] as? String) ?? "").lowercased()
+            if fid == "download" || note.contains("watermark") { continue }
+            let vcodec = ((f["vcodec"] as? String) ?? "").lowercased()
+            let acodec = ((f["acodec"] as? String) ?? "").lowercased()
+            if vcodec == "none" { continue }         // 纯音频（含 TikTok 原曲 audio 格式）
+            // 无声视频需要和单独音频用 "视频ID+音频ID" 合并，而 yt-dlp 合并依赖 ffmpeg。
+            // 本 App 不内置 ffmpeg，所以只在「同时有视频和音频」的格式里选最高画质；
+            // 如果最高画质只有无声视频，就退回到带音频的最高格式。
+            if acodec == "none" { continue }
+            let w = (f["width"] as? Int) ?? 0
+            let h = (f["height"] as? Int) ?? 0
+            func num(_ k: String) -> Double? { (f[k] as? Double) ?? (f[k] as? Int).map(Double.init) }
+            let tbr = Int(((num("tbr") ?? num("vbr")) ?? 0) * 1000)
+            let isH264: Bool? = vcodec.isEmpty ? nil : (vcodec.hasPrefix("avc") || vcodec.hasPrefix("h264"))
+            candidates.append(VideoCandidate(width: w, height: h, bitrate: tbr, isH264: isH264,
+                                             label: fid, source: .ytdlpFormat(fid)))
+        }
+        if candidates.isEmpty {
+            throw AppError("没有找到无水印的视频格式（可能是图文帖或该视频不可下载）")
+        }
+        return VideoInfo(platform: .tiktok, id: id, title: title, coverURL: cover,
+                         pageURL: url, candidates: candidates)
+    }
+
+    static func download(info: VideoInfo, formatID: String, to dest: URL,
+                         progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        let tool = try ytdlpURL()
+        // yt-dlp 的输出模板里 % 有特殊含义
+        let template = dest.path.replacingOccurrences(of: "%", with: "%%")
+        let args = ["-f", formatID, "--no-playlist", "--no-warnings", "--no-part",
+                    "--newline", "--progress-template", "download:%(progress._percent_str)s",
+                    "-o", template, info.pageURL.absoluteString]
+        let result = try await ProcessRunner.run(tool, args) { line in
+            let t = line.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "%", with: "")
+            if let v = Double(t) { progress(min(max(v / 100, 0), 1)) }
+        }
+        guard result.status == 0 else {
+            throw AppError("TikTok 下载失败：" + ytdlpErrorText(result.stderr))
+        }
+        guard FileManager.default.fileExists(atPath: dest.path) else {
+            throw AppError("TikTok 下载失败：yt-dlp 没有生成文件")
+        }
+        return dest
+    }
+
+    static func ytdlpErrorText(_ data: Data) -> String {
+        let text = String(decoding: data, as: UTF8.self)
+        let lines = text.split(separator: "\n").map(String.init)
+        let err = lines.last { $0.contains("ERROR") } ?? lines.last ?? ""
+        let lower = err.lowercased()
+        if lower.contains("unable to download webpage") || lower.contains("timed out") || lower.contains("connection") {
+            return "网络连接失败，请检查网络（TikTok 在部分地区需要代理）。\n\(err)"
+        }
+        if lower.contains("private") { return "该视频是私密视频，无法下载。" }
+        if lower.contains("unsupported url") { return "不支持的链接。" }
+        if lower.contains("not available") || lower.contains("removed") { return "视频不存在或已被删除。\n\(err)" }
+        return err.isEmpty ? "未知错误" : err
+    }
+}
+
+/// 运行子进程，逐行回调 stdout
+enum ProcessRunner {
+    struct Result { var status: Int32; var stdout: Data; var stderr: Data }
+
+    static func run(_ exe: URL, _ args: [String],
+                    onLine: (@Sendable (String) -> Void)? = nil) async throws -> Result {
+        let process = Process()
+        process.executableURL = exe
+        process.arguments = args
+        let out = Pipe(), err = Pipe()
+        process.standardOutput = out
+        process.standardError = err
+        process.standardInput = FileHandle.nullDevice
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Result, Error>) in
+                DispatchQueue.global().async {
+                    do { try process.run() } catch {
+                        c.resume(throwing: AppError("无法启动 yt-dlp：\(error.localizedDescription)"))
+                        return
+                    }
+                    var errData = Data()
+                    let group = DispatchGroup()
+                    group.enter()
+                    DispatchQueue.global().async {
+                        errData = err.fileHandleForReading.readDataToEndOfFile()
+                        group.leave()
+                    }
+                    var outData = Data()
+                    var buffer = Data()
+                    let handle = out.fileHandleForReading
+                    while true {
+                        let chunk = handle.availableData
+                        if chunk.isEmpty { break }
+                        outData.append(chunk)
+                        if let onLine {
+                            buffer.append(chunk)
+                            while let nl = buffer.firstIndex(of: 0x0A) {
+                                let lineData = buffer[buffer.startIndex..<nl]
+                                buffer.removeSubrange(buffer.startIndex...nl)
+                                onLine(String(decoding: lineData, as: UTF8.self))
+                            }
+                        }
+                    }
+                    process.waitUntilExit()
+                    group.wait()
+                    c.resume(returning: Result(status: process.terminationStatus, stdout: outData, stderr: errData))
+                }
+            }
+        } onCancel: {
+            if process.isRunning { process.terminate() }
+        }
+    }
+}

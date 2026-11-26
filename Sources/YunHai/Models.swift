@@ -1,0 +1,190 @@
+import Foundation
+
+enum Platform: String {
+    case douyin = "抖音"
+    case tiktok = "TikTok"
+
+    static func detect(_ url: URL) -> Platform? {
+        guard let host = url.host?.lowercased() else { return nil }
+        func matches(_ d: String) -> Bool { host == d || host.hasSuffix("." + d) }
+        if matches("douyin.com") || matches("iesdouyin.com") { return .douyin }
+        if matches("tiktok.com") { return .tiktok }
+        return nil
+    }
+}
+
+/// 一个可下载的清晰度选项
+struct VideoCandidate {
+    enum Source {
+        case ytdlpFormat(String)   // TikTok：yt-dlp format_id
+        case urls([URL])           // 抖音：直链（按顺序尝试）
+    }
+    var width: Int
+    var height: Int
+    var bitrate: Int
+    var isH264: Bool?          // nil = 未知
+    var label: String          // 例如 "1080p" / format_id
+    var source: Source
+
+    var pixels: Int { width * height }
+    var resolutionText: String {
+        if width > 0 && height > 0 { return "\(width)×\(height)" }
+        return "未知分辨率"
+    }
+}
+
+struct VideoInfo {
+    var platform: Platform
+    var id: String
+    var title: String
+    var coverURL: URL?
+    var pageURL: URL
+    var candidates: [VideoCandidate]
+
+    /// 最高画质：宽×高 最大，其次码率最大。
+    /// 优先 H.264：只在 H.264 里按同样规则选；找不到 H.264 就退回最高画质。
+    func best(_ mode: QualityMode) -> VideoCandidate? {
+        var pool = candidates
+        if mode == .preferH264 {
+            let h264 = pool.filter { $0.isH264 == true }
+            if !h264.isEmpty { pool = h264 }
+        }
+        return pool.max { a, b in
+            if a.pixels != b.pixels { return a.pixels < b.pixels }
+            return a.bitrate < b.bitrate
+        }
+    }
+
+    /// 用于文件名的描述；为空时用「抖音视频」/「TikTok视频」。
+    /// 文件名里不放任何时间或日期，重名靠 " (2)"、" (3)" 区分。
+    var fileBaseName: String {
+        let t = FileNaming.normalize(title)
+        if !t.isEmpty { return t }
+        return platform == .douyin ? "抖音视频" : "TikTok视频"
+    }
+}
+
+enum QualityMode: String, CaseIterable, Identifiable {
+    case highest
+    case preferH264
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .highest: return "最高画质"
+        case .preferH264: return "优先 H.264（兼容性更好）"
+        }
+    }
+}
+
+struct AppError: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+enum LinkParser {
+    /// 从分享文字中提取第一个 http(s) 链接
+    static func firstURL(in text: String) -> URL? {
+        let pattern = #"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+"#
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let r = Range(m.range, in: text) else { return nil }
+        var s = String(text[r])
+        // 去掉结尾常见的标点
+        while let last = s.last, ".,;!)]'".contains(last) { s.removeLast() }
+        return URL(string: s)
+    }
+}
+
+enum FileNaming {
+    /// 名字主体最多 230 字节（UTF-8），给 " (2)" 和扩展名留余地（macOS 上限 255 字节）
+    static let maxBaseBytes = 230
+
+    /// 换行/制表符→空格，合并连续空格，只替换 macOS 非法字符
+    static func normalize(_ s: String) -> String {
+        var out = ""
+        for ch in s {
+            switch ch {
+            case "\n", "\r", "\r\n", "\t", "\u{2028}", "\u{2029}": out.append(" ")
+            case "/": out.append("／")
+            case ":": out.append("：")
+            default:
+                if ch.unicodeScalars.allSatisfy({ $0.properties.generalCategory == .control }) {
+                    out.append(" ")
+                } else {
+                    out.append(ch)
+                }
+            }
+        }
+        while out.contains("  ") { out = out.replacingOccurrences(of: "  ", with: " ") }
+        out = out.trimmingCharacters(in: .whitespaces)
+        // 以 . 开头会变成隐藏文件
+        while out.hasPrefix(".") { out.removeFirst() }
+        return out.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// 在字符边界截断到 maxBytes 字节；返回 (结果, 是否被截断)
+    static func truncateUTF8(_ s: String, maxBytes: Int) -> (String, Bool) {
+        if s.utf8.count <= maxBytes { return (s, false) }
+        var out = ""
+        var bytes = 0
+        for ch in s {   // Character = 完整字形簇，不会切坏 emoji / 中文
+            let n = String(ch).utf8.count
+            if bytes + n > maxBytes { break }
+            out.append(ch)
+            bytes += n
+        }
+        return (out.trimmingCharacters(in: .whitespaces), true)
+    }
+
+    /// 当前设置的下载文件夹；不存在就创建，并检查写权限
+    static func outputDirectory() throws -> URL {
+        let dir = Prefs.downloadDirectory
+        let path = Prefs.displayPath(dir)
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir) {
+            if !isDir.boolValue {
+                throw AppError("下载位置「\(path)」是一个文件，不是文件夹。请点「更改…」换一个下载文件夹。")
+            }
+        } else {
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            } catch {
+                throw AppError("无法创建下载文件夹「\(path)」：\(error.localizedDescription)\n请点「更改…」换一个下载文件夹。")
+            }
+        }
+        if !FileManager.default.isWritableFile(atPath: dir.path) {
+            throw AppError("没有写入「\(path)」的权限。请点「更改…」换一个下载文件夹。")
+        }
+        return dir
+    }
+
+    struct Destination {
+        var url: URL
+        var truncated: Bool
+        /// 被截断时，另存完整描述的 .txt 路径（与媒体文件同名）
+        var textURL: URL { url.deletingPathExtension().appendingPathExtension("txt") }
+    }
+
+    /// 返回不会覆盖已有文件的路径；同名时加 " (2)"、" (3)"
+    static func uniqueDestination(baseName: String, ext: String) throws -> Destination {
+        let dir = try outputDirectory()
+        let (base, truncated) = truncateUTF8(baseName, maxBytes: maxBaseBytes)
+        let safeBase = base.isEmpty ? "video" : base
+        func taken(_ u: URL) -> Bool {
+            let fm = FileManager.default
+            if fm.fileExists(atPath: u.path) { return true }
+            // 截断时还会写同名 .txt，也要避开
+            return truncated && fm.fileExists(atPath: u.deletingPathExtension().appendingPathExtension("txt").path)
+        }
+        var url = dir.appendingPathComponent("\(safeBase).\(ext)")
+        var n = 2
+        while taken(url) {
+            url = dir.appendingPathComponent("\(safeBase) (\(n)).\(ext)")
+            n += 1
+        }
+        return Destination(url: url, truncated: truncated)
+    }
+}
+
+let safariUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
