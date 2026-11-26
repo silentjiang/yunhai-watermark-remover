@@ -193,11 +193,11 @@ final class DouyinWebFetcher: NSObject, WKScriptMessageHandler, WKNavigationDele
 
     private static let hookScript = #"""
     (function () {
-      if (window.__wuyinHooked) return;
-      window.__wuyinHooked = true;
+      if (window.__yunhaiHooked) return;
+      window.__yunhaiHooked = true;
       var KEY = '/aweme/v1/web/aweme/detail/';
       function post(url, body) {
-        try { window.webkit.messageHandlers.wuyin.postMessage({ type: 'detail', url: String(url), body: body }); } catch (e) {}
+        try { window.webkit.messageHandlers.yunhai.postMessage({ type: 'detail', url: String(url), body: body }); } catch (e) {}
       }
       var origFetch = window.fetch;
       if (origFetch) {
@@ -212,19 +212,19 @@ final class DouyinWebFetcher: NSObject, WKScriptMessageHandler, WKNavigationDele
       }
       var origOpen = XMLHttpRequest.prototype.open;
       XMLHttpRequest.prototype.open = function (method, url) {
-        this.__wuyinURL = url;
+        this.__yunhaiURL = url;
         return origOpen.apply(this, arguments);
       };
       var origSend = XMLHttpRequest.prototype.send;
       XMLHttpRequest.prototype.send = function () {
         var xhr = this;
-        if (String(xhr.__wuyinURL || '').indexOf(KEY) !== -1) {
+        if (String(xhr.__yunhaiURL || '').indexOf(KEY) !== -1) {
           xhr.addEventListener('load', function () {
             try {
               var t;
               if (xhr.responseType === '' || xhr.responseType === 'text') t = xhr.responseText;
               else if (xhr.responseType === 'json') t = JSON.stringify(xhr.response);
-              if (t) post(xhr.__wuyinURL, t);
+              if (t) post(xhr.__yunhaiURL, t);
             } catch (e) {}
           });
         }
@@ -246,7 +246,7 @@ final class DouyinWebFetcher: NSObject, WKScriptMessageHandler, WKNavigationDele
         config.mediaTypesRequiringUserActionForPlayback = .all
         let ucc = WKUserContentController()
         ucc.addUserScript(WKUserScript(source: Self.hookScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
-        ucc.add(WeakScriptHandler(self), name: "wuyin")
+        ucc.add(WeakScriptHandler(self), name: "yunhai")
         config.userContentController = ucc
 
         let frame = NSRect(x: 0, y: 0, width: 1100, height: 800)
@@ -299,7 +299,7 @@ final class DouyinWebFetcher: NSObject, WKScriptMessageHandler, WKNavigationDele
         }
         if webView != nil {
             webView.stopLoading()
-            webView.configuration.userContentController.removeScriptMessageHandler(forName: "wuyin")
+            webView.configuration.userContentController.removeScriptMessageHandler(forName: "yunhai")
             webView.navigationDelegate = nil
             window.delegate = nil
             window.orderOut(nil)
