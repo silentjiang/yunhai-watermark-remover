@@ -160,30 +160,39 @@ enum FileNaming {
     }
 
     struct Destination {
-        var url: URL
+        /// 不带扩展名的完整路径（文件夹 + 名字主体，可能含 " (n)"）
+        var stem: URL
+        var primaryExt: String
         var truncated: Bool
+
+        func url(_ ext: String) -> URL {
+            stem.deletingLastPathComponent().appendingPathComponent(stem.lastPathComponent + "." + ext)
+        }
+        /// 主文件（第一个扩展名）
+        var url: URL { url(primaryExt) }
         /// 被截断时，另存完整描述的 .txt 路径（与媒体文件同名）
-        var textURL: URL { url.deletingPathExtension().appendingPathExtension("txt") }
+        var textURL: URL { url("txt") }
     }
 
-    /// 返回不会覆盖已有文件的路径；同名时加 " (2)"、" (3)"
-    static func uniqueDestination(baseName: String, ext: String) throws -> Destination {
+    /// 返回不会覆盖已有文件的名字主体；同名时加 " (2)"、" (3)"。
+    /// 传入多个扩展名时（例如视频+音频），这些文件共用同一个名字主体和同一个 " (n)"，保持配对。
+    static func uniqueDestination(baseName: String, exts: [String]) throws -> Destination {
+        precondition(!exts.isEmpty)
         let dir = try outputDirectory()
         let (base, truncated) = truncateUTF8(baseName, maxBytes: maxBaseBytes)
         let safeBase = base.isEmpty ? "video" : base
-        func taken(_ u: URL) -> Bool {
-            let fm = FileManager.default
-            if fm.fileExists(atPath: u.path) { return true }
-            // 截断时还会写同名 .txt，也要避开
-            return truncated && fm.fileExists(atPath: u.deletingPathExtension().appendingPathExtension("txt").path)
+        // 截断时还会写同名 .txt，也要避开
+        let checkExts = truncated ? exts + ["txt"] : exts
+        func taken(_ name: String) -> Bool {
+            checkExts.contains { FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(name).\($0)").path) }
         }
-        var url = dir.appendingPathComponent("\(safeBase).\(ext)")
+        var name = safeBase
         var n = 2
-        while taken(url) {
-            url = dir.appendingPathComponent("\(safeBase) (\(n)).\(ext)")
+        while taken(name) {
+            name = "\(safeBase) (\(n))"
             n += 1
         }
-        return Destination(url: url, truncated: truncated)
+        return Destination(stem: dir.appendingPathComponent(name), primaryExt: exts[0], truncated: truncated)
     }
 }
 

@@ -13,8 +13,13 @@ struct ContentView: View {
             HStack {
                 Text("粘贴抖音 / TikTok 分享文字或链接").font(.headline)
                 Spacer()
-                Button("从剪贴板粘贴") { model.pasteFromClipboard() }
-                    .disabled(model.isBusy)
+                Picker("画质", selection: $qualityMode) {
+                    ForEach(QualityMode.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .disabled(model.isDownloading)
             }
 
             TextEditor(text: $model.inputText)
@@ -23,6 +28,9 @@ struct ContentView: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
 
             HStack(spacing: 12) {
+                Button("从剪贴板粘贴") { model.pasteFromClipboard() }
+                    .disabled(model.isBusy)
+
                 Button {
                     model.parse()
                 } label: {
@@ -30,14 +38,6 @@ struct ContentView: View {
                 }
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(model.isBusy || model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                Picker("画质", selection: $qualityMode) {
-                    ForEach(QualityMode.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .disabled(model.isDownloading)
 
                 Spacer()
                 if model.isBusy {
@@ -87,7 +87,13 @@ struct ContentView: View {
                             Button {
                                 model.download()
                             } label: {
-                                Label("下载", systemImage: "arrow.down.circle")
+                                Label("下载视频", systemImage: "arrow.down.circle")
+                            }
+                            .disabled(model.isBusy)
+                            Button {
+                                model.download(.both)
+                            } label: {
+                                Label("音视频同时下载", systemImage: "square.and.arrow.down.on.square")
                             }
                             .disabled(model.isBusy)
                             Button {
@@ -96,14 +102,17 @@ struct ContentView: View {
                                 Label("仅下载音频", systemImage: "music.note")
                             }
                             .disabled(model.isBusy)
-                            if model.savedFile != nil {
-                                Button("在访达中显示") { model.revealInFinder() }
-                            }
                         }
                         if model.isDownloading || model.savedFile != nil {
                             ProgressView(value: model.progress)
-                            Text(String(format: "%.0f%%", model.progress * 100))
-                                .font(.caption).foregroundStyle(.secondary)
+                            HStack {
+                                Text(String(format: "%.0f%%", model.progress * 100))
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                if model.savedFile != nil {
+                                    Button("在访达中显示") { model.revealInFinder() }
+                                }
+                            }
                         }
                     }
                 }
@@ -113,7 +122,7 @@ struct ContentView: View {
                 .font(.caption2).foregroundStyle(.tertiary)
         }
         .padding(18)
-        .frame(minWidth: 560, minHeight: 460)
+        .frame(minWidth: 640, minHeight: 460)
     }
 
     private func codecText(_ c: VideoCandidate) -> String {

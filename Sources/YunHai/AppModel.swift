@@ -61,7 +61,11 @@ final class AppModel: ObservableObject {
         }
     }
 
-    enum Mode { case video, audio }
+    enum Mode {
+        case video      // 下载视频
+        case audio      // 仅下载音频（视频下到临时目录，导出后删除）
+        case both       // 音视频同时下载（只联网下载一次视频，再从中导出音频）
+    }
 
     func download(_ mode: Mode = .video) {
         guard let info, let cand = selected else { return }
@@ -70,29 +74,38 @@ final class AppModel: ObservableObject {
         savedFile = nil
         progress = 0
         isDownloading = true
-        statusText = mode == .video ? "正在下载 \(cand.resolutionText)…" : "正在下载视频（用于提取音频）…"
+        statusText = mode == .audio ? "正在下载视频（用于提取音频）…" : "正在下载 \(cand.resolutionText)…"
 
         task = Task { [weak self] in
             guard let self else { return }
             defer { self.isDownloading = false }
-            var cleanup: [URL] = []      // 失败时删除
             var tempDir: URL?
+            var videoKept: URL?          // 已下好、需要保留的视频
+            var step = "下载视频"
+            var dest: FileNaming.Destination?
             do {
-                let dest = try FileNaming.uniqueDestination(baseName: info.fileBaseName,
-                                                            ext: mode == .video ? "mp4" : "m4a")
-                // 音频模式：先下到临时目录，导出后删除
+                let exts: [String]
+                switch mode {
+                case .video: exts = ["mp4"]
+                case .audio: exts = ["m4a"]
+                case .both:  exts = ["mp4", "m4a"]
+                }
+                let d = try FileNaming.uniqueDestination(baseName: info.fileBaseName, exts: exts)
+                dest = d
+
+                // 视频保存位置：仅音频时放临时目录
                 let videoPath: URL
-                if mode == .video {
-                    videoPath = dest.url
-                } else {
+                if mode == .audio {
                     let t = FileManager.default.temporaryDirectory
                         .appendingPathComponent("YunHai-\(UUID().uuidString)", isDirectory: true)
                     try FileManager.default.createDirectory(at: t, withIntermediateDirectories: true)
                     tempDir = t
                     videoPath = t.appendingPathComponent("video.mp4")
+                } else {
+                    videoPath = d.url("mp4")
                 }
-                cleanup.append(dest.url)
 
+                // 进度：只下视频时下载占 100%；需要导出音频时下载占 90%，导出占 10%
                 let scale = mode == .video ? 1.0 : 0.9
                 weak let model = self
                 let onProgress: @Sendable (Double) -> Void = { p in
@@ -104,39 +117,60 @@ final class AppModel: ObservableObject {
                 case .urls(let urls):
                     _ = try await DouyinService.download(urls: urls, to: videoPath, progress: onProgress)
                 }
+                if mode != .audio { videoKept = videoPath }
 
-                if mode == .audio {
+                if mode != .video {
+                    step = "提取音频"
                     self.statusText = "正在提取音频…"
                     self.progress = 0.9
-                    try await AudioExtractor.extractAudio(from: videoPath, to: dest.url)
+                    try await AudioExtractor.extractAudio(from: videoPath, to: d.url("m4a"))
                 }
 
-                let wroteTxt = dest.truncated && Prefs.saveFullDescTxt
-                if wroteTxt {
-                    // 文件名放不下完整描述，另存一份原文
-                    do {
-                        try info.title.write(to: dest.textURL, atomically: true, encoding: .utf8)
-                    } catch {
-                        self.errorText = "描述太长被截断，但保存完整描述 .txt 失败：\(error.localizedDescription)"
-                    }
-                }
-
+                let wroteTxt = self.writeTxtIfNeeded(d, title: info.title)
                 if let tempDir { try? FileManager.default.removeItem(at: tempDir) }
                 self.progress = 1
-                self.savedFile = dest.url
-                self.statusText = "下载完成：\(dest.url.lastPathComponent)"
+                // 「在访达中显示」选中视频（仅音频时选中音频）
+                self.savedFile = mode == .audio ? d.url("m4a") : d.url("mp4")
+                let names = exts.map { d.url($0).lastPathComponent }.joined(separator: "\n")
+                self.statusText = "下载完成：\(names)"
                     + (wroteTxt ? "\n（描述过长，文件名已截断，完整描述另存为同名 .txt）"
-                       : dest.truncated ? "\n（描述过长，文件名已截断）" : "")
+                       : d.truncated ? "\n（描述过长，文件名已截断）" : "")
             } catch {
-                for u in cleanup { try? FileManager.default.removeItem(at: u) }
                 if let tempDir { try? FileManager.default.removeItem(at: tempDir) }
+                // 删掉没完成的文件；视频已下好就保留
+                if let dest {
+                    if mode != .video { try? FileManager.default.removeItem(at: dest.url("m4a")) }
+                    if videoKept == nil, mode != .audio { try? FileManager.default.removeItem(at: dest.url("mp4")) }
+                }
+                if let videoKept, let dest {
+                    _ = self.writeTxtIfNeeded(dest, title: info.title)
+                    self.savedFile = videoKept
+                }
                 if error is CancellationError {
-                    self.statusText = "已取消"
+                    self.statusText = videoKept != nil ? "已取消提取音频（视频已保存：\(videoKept!.lastPathComponent)）" : "已取消"
                 } else {
                     self.statusText = ""
-                    self.errorText = error.localizedDescription
+                    if let videoKept {
+                        self.errorText = "视频已保存（\(videoKept.lastPathComponent)），但\(step)失败：\(error.localizedDescription)"
+                    } else if mode == .video {
+                        self.errorText = error.localizedDescription
+                    } else {
+                        self.errorText = "\(step)失败：\(error.localizedDescription)"
+                    }
                 }
             }
+        }
+    }
+
+    /// 截断时另存一份完整描述（每次下载只存一份）
+    private func writeTxtIfNeeded(_ d: FileNaming.Destination, title: String) -> Bool {
+        guard d.truncated && Prefs.saveFullDescTxt else { return false }
+        do {
+            try title.write(to: d.textURL, atomically: true, encoding: .utf8)
+            return true
+        } catch {
+            errorText = "描述太长被截断，但保存完整描述 .txt 失败：\(error.localizedDescription)"
+            return false
         }
     }
 
