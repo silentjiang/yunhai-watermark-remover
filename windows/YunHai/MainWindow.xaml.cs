@@ -1,0 +1,416 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media.Imaging;
+
+namespace YunHai;
+
+public partial class MainWindow : Window
+{
+    public static readonly RoutedCommand ParseCommand = new();
+    public static readonly RoutedCommand SettingsCommand = new();
+
+    const string DisclaimerText = "本软件仅供个人学习使用，禁止任何违规商业用途。请尊重版权及平台条款，不得将去水印后的内容二次传播。严禁任何违反中国法律及使用者所在国家或地区法律的行为。使用本软件产生的一切后果由使用者自行承担，与本软件及开发者无关。";
+
+    // 和 Mac 版一样：内容区 560×620，宽度可在 560–680 之间调整，最低 520 高
+    const double ContentWidth = 560, ContentHeight = 620, ContentMinWidth = 560, ContentMaxWidth = 680, ContentMinHeight = 520;
+
+    VideoInfo? _info;
+    bool _isParsing, _isDownloading;
+    string? _savedFile;
+    CancellationTokenSource? _cts;
+    bool _syncingQuality;
+
+    bool IsBusy => _isParsing || _isDownloading;
+    VideoCandidate? Selected => _info?.Best(Prefs.QualityMode);
+
+    enum Mode { Video, Audio, Both }
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        Disclaimer.Text = DisclaimerText;
+        SyncQuality();
+        Prefs.Changed += () => Dispatcher.InvokeAsync(() => { SyncQuality(); UpdateInfo(); });
+        TitleRow.SizeChanged += (_, _) => LayoutTitleRow();
+        Loaded += OnLoaded;
+        // Ctrl+Enter = 解析（对应 Mac 版 ⌘↩），在输入框里也有效
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                e.Handled = true;
+                if (ParseButton.IsEnabled) Parse();
+            }
+        };
+        SourceInitialized += (_, _) => AddSettingsToSystemMenu();
+        UpdateUI();
+    }
+
+    void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        // 先按内容 560×620 定好窗口大小，再放开拉伸（限制在 560–680 宽）
+        double chromeW = ActualWidth - Root.ActualWidth;
+        double chromeH = ActualHeight - Root.ActualHeight;
+        SizeToContent = SizeToContent.Manual;
+        Root.Width = double.NaN;
+        Root.Height = double.NaN;
+        MinWidth = ContentMinWidth + chromeW;
+        MaxWidth = ContentMaxWidth + chromeW;
+        MinHeight = ContentMinHeight + chromeH;
+        Width = ContentWidth + chromeW;
+        Height = ContentHeight + chromeH;
+        var area = SystemParameters.WorkArea;
+        if (Height > area.Height) Height = Math.Max(MinHeight, area.Height);
+        Left = area.Left + (area.Width - Width) / 2;
+        Top = area.Top + Math.Max(0, (area.Height - Height) / 2);
+        LayoutTitleRow();
+    }
+
+    void LayoutTitleRow()
+    {
+        InputTitle.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        QualityPicker.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        bool fits = InputTitle.DesiredSize.Width + 8 + QualityPicker.DesiredSize.Width <= TitleRow.ActualWidth;
+        if (fits)
+        {
+            Grid.SetRow(QualityPicker, 0); Grid.SetColumn(QualityPicker, 2);
+            QualityPicker.Margin = new Thickness(0);
+            QualityPicker.HorizontalAlignment = HorizontalAlignment.Right;
+        }
+        else
+        {
+            Grid.SetRow(QualityPicker, 1); Grid.SetColumn(QualityPicker, 0);
+            Grid.SetColumnSpan(QualityPicker, 3);
+            QualityPicker.Margin = new Thickness(0, 8, 0, 0);
+            QualityPicker.HorizontalAlignment = HorizontalAlignment.Left;
+        }
+    }
+
+    // ===== 设置：Ctrl+, 或者点窗口左上角图标 / 右键标题栏 →「设置…」（对应 Mac 菜单「云海去水印 → 设置…」）=====
+    const int WM_SYSCOMMAND = 0x0112;
+    const int IDM_SETTINGS = 0x1000;
+    [DllImport("user32.dll")] static extern IntPtr GetSystemMenu(IntPtr hWnd, bool bRevert);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool InsertMenu(IntPtr hMenu, uint pos, uint flags, UIntPtr id, string? text);
+    const uint MF_BYPOSITION = 0x400, MF_STRING = 0x0, MF_SEPARATOR = 0x800;
+
+    void AddSettingsToSystemMenu()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        var menu = GetSystemMenu(hwnd, false);
+        if (menu != IntPtr.Zero)
+        {
+            InsertMenu(menu, 0, MF_BYPOSITION | MF_STRING, (UIntPtr)IDM_SETTINGS, "设置…\tCtrl+,");
+            InsertMenu(menu, 1, MF_BYPOSITION | MF_SEPARATOR, UIntPtr.Zero, null);
+        }
+        HwndSource.FromHwnd(hwnd)?.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
+        {
+            if (msg == WM_SYSCOMMAND && ((int)w & 0xFFF0) == IDM_SETTINGS)
+            {
+                handled = true;
+                Dispatcher.InvokeAsync(ShowSettings);
+            }
+            return IntPtr.Zero;
+        });
+    }
+
+    SettingsWindow? _settings;
+    void ShowSettings()
+    {
+        if (_settings != null) { _settings.Activate(); return; }
+        _settings = new SettingsWindow { Owner = this };
+        _settings.Closed += (_, _) => _settings = null;
+        _settings.Show();
+    }
+
+    void SettingsCommand_Executed(object sender, ExecutedRoutedEventArgs e) => ShowSettings();
+    void ParseCommand_Executed(object sender, ExecutedRoutedEventArgs e) { if (ParseButton.IsEnabled) Parse(); }
+
+    // ===== 画质 =====
+    void SyncQuality()
+    {
+        _syncingQuality = true;
+        QHighest.IsChecked = Prefs.QualityMode == QualityMode.Highest;
+        QH264.IsChecked = Prefs.QualityMode == QualityMode.PreferH264;
+        _syncingQuality = false;
+    }
+
+    void Quality_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_syncingQuality) return;
+        Prefs.QualityMode = QH264.IsChecked == true ? QualityMode.PreferH264 : QualityMode.Highest;
+        UpdateInfo();
+    }
+
+    // ===== 界面状态 =====
+    void SetError(string s) { ErrorText.Text = s; ErrorText.Visibility = s.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
+    void SetStatus(string s) { StatusText.Text = s; StatusText.Visibility = s.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
+    void SetProgress(double p) { Progress.Value = p; PercentText.Text = $"{Math.Round(p * 100):0}%"; }
+
+    void UpdateUI()
+    {
+        bool busy = IsBusy;
+        Location.IsEnabled = !_isDownloading;
+        QualityPicker.IsEnabled = !_isDownloading;
+        PasteButton.IsEnabled = !busy;
+        ParseButton.IsEnabled = !busy && Input.Text.Trim().Length > 0;
+        BusyPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        VideoButton.IsEnabled = BothButton.IsEnabled = AudioButton.IsEnabled = !busy;
+        ProgressPanel.Visibility = _isDownloading || _savedFile != null ? Visibility.Visible : Visibility.Collapsed;
+        RevealButton.Visibility = _savedFile != null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void UpdateInfo()
+    {
+        if (_info == null) { InfoPanel.Visibility = Visibility.Collapsed; return; }
+        InfoPanel.Visibility = Visibility.Visible;
+        PlatformText.Text = _info.Platform.Name();
+        TitleText.Text = _info.Title.Length == 0 ? "（无描述）" : _info.Title;
+        var c = _info.Best(Prefs.QualityMode);
+        QualityText.Text = c == null ? "" : $"画质：{c.ResolutionText}{CodecText(c)}（{Prefs.QualityMode.Title()}）";
+        IdText.Text = $"视频 ID：{_info.Id}";
+    }
+
+    static string CodecText(VideoCandidate c) => c.IsH264 switch
+    {
+        true => " · H.264",
+        false => " · H.265",
+        null => "",
+    };
+
+    async void LoadCover(Uri? url)
+    {
+        Cover.Source = null;
+        CoverPlaceholder.Visibility = Visibility.Visible;
+        if (url == null) return;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var bytes = await HttpDownloader.Client.GetByteArrayAsync(url, cts.Token);
+            if (_info?.CoverUrl != url) return;
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.StreamSource = new MemoryStream(bytes);
+            bmp.EndInit();
+            bmp.Freeze();
+            Cover.Source = bmp;
+            CoverPlaceholder.Visibility = Visibility.Collapsed;
+        }
+        catch { /* 封面加载失败时显示占位图 */ }
+    }
+
+    // ===== 操作 =====
+    void Input_TextChanged(object sender, TextChangedEventArgs e) => UpdateUI();
+
+    void Paste_Click(object sender, RoutedEventArgs e)
+    {
+        try { if (Clipboard.ContainsText()) Input.Text = Clipboard.GetText(); } catch { }
+    }
+
+    void Parse_Click(object sender, RoutedEventArgs e) => Parse();
+    void Cancel_Click(object sender, RoutedEventArgs e) => _cts?.Cancel();
+    void Video_Click(object sender, RoutedEventArgs e) => Download(Mode.Video);
+    void Both_Click(object sender, RoutedEventArgs e) => Download(Mode.Both);
+    void Audio_Click(object sender, RoutedEventArgs e) => Download(Mode.Audio);
+
+    void Reveal_Click(object sender, RoutedEventArgs e)
+    {
+        if (_savedFile == null) return;
+        try { Process.Start("explorer.exe", $"/select,\"{_savedFile}\""); } catch { }
+    }
+
+    async void Parse()
+    {
+        _cts?.Cancel();
+        SetError(""); SetStatus("");
+        _info = null; _savedFile = null; SetProgress(0);
+        UpdateInfo();
+
+        var url = LinkParser.FirstUrl(Input.Text);
+        if (url == null)
+        {
+            SetError("没有在文字中找到链接。请粘贴抖音或 TikTok 的分享文字/链接。");
+            UpdateUI();
+            return;
+        }
+        var platform = PlatformExt.Detect(url);
+        if (platform == null)
+        {
+            SetError($"暂不支持这个网站的链接：{(string.IsNullOrEmpty(url.Host) ? url.ToString() : url.Host)}\n目前只支持抖音和 TikTok。");
+            UpdateUI();
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _cts = cts;
+        _isParsing = true;
+        SetStatus($"正在解析{platform.Value.Name()}链接…");
+        UpdateUI();
+        try
+        {
+            VideoInfo result;
+            if (platform == Platform.TikTok)
+            {
+                result = await TikTokService.FetchInfo(url, cts.Token);
+            }
+            else
+            {
+                var id = await DouyinService.ResolveVideoId(url, DouyinWebFetcher.UserAgent, cts.Token);
+                var json = await DouyinWebFetcher.FetchDetail(id,
+                    () => SetStatus("抖音可能需要验证，请在弹出的窗口里完成滑块，完成后会自动继续。"), cts.Token);
+                result = DouyinService.ParseDetail(json, id);
+            }
+            cts.Token.ThrowIfCancellationRequested();
+            _info = result;
+            SetStatus("解析成功");
+            UpdateInfo();
+            LoadCover(result.CoverUrl);
+        }
+        catch (OperationCanceledException)
+        {
+            if (_cts == cts) SetStatus("");
+        }
+        catch (Exception ex)
+        {
+            if (_cts == cts) { SetStatus(""); SetError(ex.Message); }
+        }
+        finally
+        {
+            if (_cts == cts) { _isParsing = false; UpdateUI(); }
+        }
+    }
+
+    async void Download(Mode mode)
+    {
+        var info = _info;
+        var cand = Selected;
+        if (info == null || cand == null) return;
+        _cts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _cts = cts;
+        var ct = cts.Token;
+        SetError("");
+        _savedFile = null;
+        SetProgress(0);
+        _isDownloading = true;
+        SetStatus(mode == Mode.Audio ? "正在下载视频（用于提取音频）…" : $"正在下载 {cand.ResolutionText}…");
+        UpdateUI();
+
+        string? tempDir = null;
+        string? videoKept = null;     // 已下好、需要保留的视频
+        var step = "下载视频";
+        FileNaming.Destination? dest = null;
+        string[] exts = mode switch
+        {
+            Mode.Video => new[] { "mp4" },
+            Mode.Audio => new[] { "m4a" },
+            _ => new[] { "mp4", "m4a" },
+        };
+        try
+        {
+            var d = FileNaming.UniqueDestination(info.FileBaseName, exts);
+            dest = d;
+
+            // 视频保存位置：仅音频时放临时文件夹
+            string videoPath;
+            if (mode == Mode.Audio)
+            {
+                tempDir = Path.Combine(Path.GetTempPath(), "YunHai-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(tempDir);
+                videoPath = Path.Combine(tempDir, "video.mp4");
+            }
+            else videoPath = d.Path("mp4");
+
+            // 进度：只下视频时下载占 100%；需要导出音频时下载占 90%，导出占 10%
+            double scale = mode == Mode.Video ? 1.0 : 0.9;
+            Action<double> onProgress = p => Dispatcher.InvokeAsync(() => { if (_cts == cts) SetProgress(p * scale); });
+
+            if (cand.YtdlpFormat != null)
+                await TikTokService.Download(info, cand.YtdlpFormat, videoPath, onProgress, ct);
+            else
+                await DouyinService.Download(cand.Urls, videoPath, DouyinWebFetcher.UserAgent, DouyinWebFetcher.CookieHeader, onProgress, ct);
+            ct.ThrowIfCancellationRequested();
+            if (mode != Mode.Audio) videoKept = videoPath;
+
+            if (mode != Mode.Video)
+            {
+                step = "提取音频";
+                SetStatus("正在提取音频…");
+                SetProgress(0.9);
+                await AudioExtractor.ExtractAudio(videoPath, d.Path("m4a"), ct);
+            }
+
+            bool wroteTxt = WriteTxtIfNeeded(d, info.Title);
+            if (tempDir != null) TryDeleteDir(tempDir);
+            SetProgress(1);
+            // 「在资源管理器中显示」选中视频（仅音频时选中音频）
+            _savedFile = mode == Mode.Audio ? d.Path("m4a") : d.Path("mp4");
+            var names = string.Join("\n", exts.Select(x => Path.GetFileName(d.Path(x))));
+            SetStatus("下载完成：" + names
+                + (wroteTxt ? "\n（描述过长，文件名已截断，完整描述另存为同名 .txt）"
+                   : d.Truncated ? "\n（描述过长，文件名已截断）" : ""));
+        }
+        catch (Exception error)
+        {
+            if (tempDir != null) TryDeleteDir(tempDir);
+            // 删掉没完成的文件；视频已下好就保留
+            if (dest != null)
+            {
+                if (mode != Mode.Video) HttpDownloader.TryDelete(dest.Path("m4a"));
+                if (videoKept == null && mode != Mode.Audio) HttpDownloader.TryDelete(dest.Path("mp4"));
+            }
+            if (videoKept != null && dest != null)
+            {
+                WriteTxtIfNeeded(dest, info.Title);
+                _savedFile = videoKept;
+            }
+            if (_cts == cts || error is not OperationCanceledException)
+            {
+                if (error is OperationCanceledException)
+                {
+                    SetStatus(videoKept != null ? $"已取消提取音频（视频已保存：{Path.GetFileName(videoKept)}）" : "已取消");
+                }
+                else
+                {
+                    SetStatus("");
+                    if (videoKept != null)
+                        SetError($"视频已保存（{Path.GetFileName(videoKept)}），但{step}失败：{error.Message}");
+                    else if (mode == Mode.Video)
+                        SetError(error.Message);
+                    else
+                        SetError($"{step}失败：{error.Message}");
+                }
+            }
+        }
+        finally
+        {
+            if (_cts == cts) { _isDownloading = false; UpdateUI(); }
+        }
+    }
+
+    /// 截断时另存一份完整描述（每次下载只存一份）
+    bool WriteTxtIfNeeded(FileNaming.Destination d, string title)
+    {
+        if (!d.Truncated || !Prefs.SaveFullDescTxt) return false;
+        try
+        {
+            File.WriteAllText(d.TextPath, title, new System.Text.UTF8Encoding(true));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            SetError("描述太长被截断，但保存完整描述 .txt 失败：" + ex.Message);
+            return false;
+        }
+    }
+
+    static void TryDeleteDir(string dir)
+    {
+        try { Directory.Delete(dir, true); } catch { }
+    }
+}

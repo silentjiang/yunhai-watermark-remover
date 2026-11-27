@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- 允许在 macOS / Linux 上编译 Windows 程序 -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>YunHai</RootNamespace>
+    <AssemblyName>云海去水印</AssemblyName>
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>云海去水印</Product>
+    <AssemblyTitle>云海去水印</AssemblyTitle>
+    <Version>1.0.0</Version>
+    <Copyright>MIT License</Copyright>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\AppIcon.ico" />
+  </ItemGroup>
+
+  <!-- yt-dlp 按目标架构打包进 exe，首次使用时释放到 %LOCALAPPDATA%\云海去水印\ -->
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-arm64'">
+    <EmbeddedResource Include="..\tools\yt-dlp_arm64.exe" LogicalName="yt-dlp.exe" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' != 'win-arm64'">
+    <EmbeddedResource Include="..\tools\yt-dlp.exe" LogicalName="yt-dlp.exe" />
+  </ItemGroup>
+
+</Project>

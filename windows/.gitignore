@@ -1,0 +1,7 @@
+# Windows 版编译产物
+bin/
+obj/
+build/
+dist/
+# 第三方工具（build.sh 自动下载）
+tools/
