@@ -8,8 +8,8 @@
 
 | 文件 | 适用 |
 | --- | --- |
-| `云海去水印-x64.exe` | 绝大多数 Windows 电脑（Intel / AMD 处理器） |
-| `云海去水印-arm64.exe` | ARM 处理器的 Windows，例如骁龙笔记本、Apple 芯片 Mac 上 Parallels 虚拟机里的 Windows |
+| `yunhai-watermark-remover-windows-x64.exe` | 绝大多数 Windows 电脑（Intel / AMD 处理器） |
+| `yunhai-watermark-remover-windows-arm64.exe` | ARM 处理器的 Windows，例如骁龙笔记本、Apple 芯片 Mac 上 Parallels 虚拟机里的 Windows |
 
 不知道自己是哪种：打开「设置 → 系统 → 系统信息」，看「系统类型」。写着「基于 x64 的处理器」选 x64；写着「基于 ARM 的处理器」选 arm64。
 
@@ -46,7 +46,7 @@ Windows 11 有一个「智能应用控制」（Smart App Control）功能。它�
 - 不放心的话，可以核对下载文件的 SHA-256（Releases 页面会写出来）。在 PowerShell 里运行：
 
 ```powershell
-Get-FileHash .\云海去水印-x64.exe -Algorithm SHA256
+Get-FileHash .\yunhai-watermark-remover-windows-x64.exe -Algorithm SHA256
 ```
 
   也可以自己从源码编译（见 [README](README.md)）。

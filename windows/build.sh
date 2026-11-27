@@ -1,6 +1,6 @@
 #!/bin/bash
 # 在 macOS / Linux 上编译 Windows 版（需要 .NET 10 SDK）。
-# 生成 dist/云海去水印-x64.exe（普通 Windows 电脑）和 dist/云海去水印-arm64.exe（ARM 版 Windows，例如 Mac 上 Parallels 虚拟机里的 Win11）。
+# 生成 dist/yunhai-watermark-remover-windows-x64.exe（普通 Windows 电脑）和 dist/yunhai-watermark-remover-windows-arm64.exe（ARM 版 Windows，例如 Mac 上 Parallels 虚拟机里的 Win11）。
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -22,6 +22,6 @@ for arch in x64 arm64; do
         -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
         -p:EnableCompressionInSingleFile=true -p:DebugType=none \
         -o "build/$arch"
-    cp "build/$arch/云海去水印.exe" "dist/云海去水印-$arch.exe"
+    cp "build/$arch/云海去水印.exe" "dist/yunhai-watermark-remover-windows-$arch.exe"
 done
 ls -lh dist

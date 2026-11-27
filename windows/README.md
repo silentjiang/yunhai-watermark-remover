@@ -6,8 +6,8 @@
 
 | 文件 | 适用 |
 | --- | --- |
-| `云海去水印-x64.exe` | 普通的 Windows 电脑（Intel / AMD 处理器） |
-| `云海去水印-arm64.exe` | ARM 版 Windows，例如 Apple 芯片 Mac 上 Parallels 虚拟机里的 Win11 |
+| `yunhai-watermark-remover-windows-x64.exe` | 普通的 Windows 电脑（Intel / AMD 处理器） |
+| `yunhai-watermark-remover-windows-arm64.exe` | ARM 版 Windows，例如 Apple 芯片 Mac 上 Parallels 虚拟机里的 Win11 |
 
 从本仓库的 Releases 页面下载。单个 exe，不用安装，双击即可运行。设置保存在 `%APPDATA%\云海去水印\`，内置浏览器数据和 yt-dlp 释放在 `%LOCALAPPDATA%\云海去水印\`。
 
