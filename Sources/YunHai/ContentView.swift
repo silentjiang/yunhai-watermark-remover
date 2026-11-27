@@ -114,14 +114,15 @@ struct ContentView: View {
             }
             Spacer(minLength: 0)
             Text(disclaimer)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(.primary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
         }
         .padding(18)
-        .frame(minWidth: 560, minHeight: 520)
+        .frame(minWidth: MainWindow.minWidth, maxWidth: MainWindow.maxWidth, minHeight: 520)
+        .background(MainWindowConfigurator())
     }
 
     private let disclaimer = "本软件仅供个人学习使用，禁止任何违规商业用途。请尊重版权及平台条款，不得将去水印后的内容二次传播。严禁任何违反中国法律及使用者所在国家或地区法律的行为。使用本软件产生的一切后果由使用者自行承担，与本软件及开发者无关。"

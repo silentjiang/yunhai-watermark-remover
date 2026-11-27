@@ -2,6 +2,14 @@ import SwiftUI
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // 不使用系统记住的旧窗口尺寸：清掉所有保存的窗口位置/大小
+        let defaults = UserDefaults.standard
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("NSWindow Frame") {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -17,11 +25,12 @@ struct YunHaiApp: App {
         WindowGroup("云海去水印") {
             ContentView()
         }
-        .defaultSize(width: 600, height: 600)
-        .windowResizability(.contentMinSize)
+        .defaultSize(width: MainWindow.width, height: MainWindow.height)
+        .windowResizability(.contentSize)   // 按内容的最小/最大宽度（560–680）限制拉伸
 
         Settings {
             SettingsView()
         }
     }
 }
+
