@@ -50,17 +50,17 @@ final class HTTPDownloader: NSObject, URLSessionDownloadDelegate {
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didFinishDownloadingTo location: URL) {
         if let http = downloadTask.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            finish(.failure(AppError("服务器返回 HTTP \(http.statusCode)")))
+            finish(.failure(DownloadError.fromHTTPStatus(http.statusCode, url: downloadTask.originalRequest?.url)))
             return
         }
         if let type = (downloadTask.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type"),
            type.contains("text/html") || type.contains("application/json") {
-            finish(.failure(AppError("服务器返回的不是视频文件（\(type)）")))
+            finish(.failure(DownloadError.fromRaw("服务器返回的不是视频文件（Content-Type: \(type)）")))
             return
         }
         let size = (try? FileManager.default.attributesOfItem(atPath: location.path)[.size] as? Int) ?? 0
         if size < 1024 {
-            finish(.failure(AppError("下载到的文件过小（\(size) 字节），可能链接已失效")))
+            finish(.failure(DownloadError.fromRaw("下载到的文件过小（\(size) 字节），可能链接已失效")))
             return
         }
         do {
@@ -70,7 +70,7 @@ final class HTTPDownloader: NSObject, URLSessionDownloadDelegate {
             try FileManager.default.moveItem(at: location, to: destination)
             finish(.success(destination))
         } catch {
-            finish(.failure(AppError("保存文件失败：\(error.localizedDescription)")))
+            finish(.failure(DownloadError.fromSystemError(error)))
         }
     }
 
@@ -80,7 +80,7 @@ final class HTTPDownloader: NSObject, URLSessionDownloadDelegate {
             if ns.code == NSURLErrorCancelled {
                 finish(.failure(CancellationError()))
             } else {
-                finish(.failure(AppError("网络错误：\(error.localizedDescription)")))
+                finish(.failure(DownloadError.fromSystemError(error)))
             }
         }
     }

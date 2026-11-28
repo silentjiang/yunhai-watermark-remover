@@ -181,12 +181,21 @@ final class AppModel: ObservableObject {
                     self.statusText = videoKept != nil ? "已取消提取音频（视频已保存：\(videoKept!.lastPathComponent)）" : "已取消"
                 } else {
                     self.statusText = ""
-                    if let videoKept {
-                        self.errorText = "视频已保存（\(videoKept.lastPathComponent)），但\(step)失败：\(error.localizedDescription)"
-                    } else if mode == .video {
+                    // 每条提示只加一层前缀
+                    if step == "提取音频" {
+                        // AudioExtractor 的错误自带「提取音频失败：」等说明
+                        let msg = error.localizedDescription
+                        self.errorText = videoKept.map { "视频已保存（\($0.lastPathComponent)），但\(msg)" } ?? msg
+                    } else if let e = error as? DownloadError {
+                        let prefix = mode == .audio ? "音频下载失败：" : mode == .both ? "视频下载失败：" : "下载失败："
+                        self.errorText = prefix + e.reason
+                    } else if error is AppError {
+                        // 下载前的中文提示（下载文件夹不可用、找不到 yt-dlp 等），原样显示
                         self.errorText = error.localizedDescription
                     } else {
-                        self.errorText = "\(step)失败：\(error.localizedDescription)"
+                        let e = DownloadError.fromSystemError(error)
+                        let prefix = mode == .audio ? "音频下载失败：" : mode == .both ? "视频下载失败：" : "下载失败："
+                        self.errorText = prefix + e.reason
                     }
                 }
             }

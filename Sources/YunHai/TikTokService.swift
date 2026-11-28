@@ -91,7 +91,6 @@ enum TikTokService {
     static func download(info: VideoInfo, formatID: String, formatArgs: [String]? = nil, to dest: URL,
                          progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let tool = try ytdlpURL()
-        let name = info.platform == .other ? "" : "TikTok "
         // yt-dlp 的输出模板里 % 有特殊含义
         let template = dest.path.replacingOccurrences(of: "%", with: "%%")
         let fmt = formatArgs ?? ["-f", formatID]
@@ -104,10 +103,11 @@ enum TikTokService {
             if let v = Double(t) { progress(min(max(v / 100, 0), 1)) }
         }
         guard result.status == 0 else {
-            throw AppError("\(name)下载失败：" + ytdlpErrorText(result.stderr, platform: info.platform))
+            throw DownloadError.fromRaw(String(decoding: result.stderr, as: UTF8.self))
         }
         guard FileManager.default.fileExists(atPath: dest.path) else {
-            throw AppError("\(name)下载失败：yt-dlp 没有生成文件")
+            DownloadErrorText.log("yt-dlp 没有生成文件：\(dest.path)")
+            throw DownloadError(reason: DownloadErrorText.other)
         }
         return dest
     }

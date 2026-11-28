@@ -118,7 +118,7 @@ enum DouyinService {
     static func download(urls: [URL], to dest: URL,
                          progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let cookies = await DouyinWebFetcher.douyinCookieHeader()
-        var lastError: Error = AppError("没有可用的下载地址")
+        var lastError: Error = DownloadError(reason: DownloadErrorText.other)
         for u in urls {
             try Task.checkCancellation()
             var req = URLRequest(url: u)
@@ -134,7 +134,8 @@ enum DouyinService {
                 progress(0)
             }
         }
-        throw AppError("抖音视频下载失败（所有地址都试过了）：\(lastError.localizedDescription)")
+        // 所有地址都试过了：用最后一个地址的错误原因
+        throw DownloadError.fromSystemError(lastError)
     }
 }
 
