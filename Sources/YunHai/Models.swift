@@ -3,6 +3,8 @@ import Foundation
 enum Platform: String {
     case douyin = "抖音"
     case tiktok = "TikTok"
+    /// 其他网站：用内置 yt-dlp 尝试解析
+    case other = "其他来源"
 
     static func detect(_ url: URL) -> Platform? {
         guard let host = url.host?.lowercased() else { return nil }
@@ -16,7 +18,7 @@ enum Platform: String {
 /// 一个可下载的清晰度选项
 struct VideoCandidate {
     enum Source {
-        case ytdlpFormat(String)   // TikTok：yt-dlp format_id
+        case ytdlpFormat(String)   // TikTok / 其他来源：yt-dlp format_id
         case urls([URL])           // 抖音：直链（按顺序尝试）
     }
     var width: Int
@@ -55,12 +57,16 @@ struct VideoInfo {
         }
     }
 
-    /// 用于文件名的描述；为空时用「抖音视频」/「TikTok视频」。
+    /// 用于文件名的描述；为空时用「抖音视频」/「TikTok视频」/「视频」。
     /// 文件名里不放任何时间或日期，重名靠 " (2)"、" (3)" 区分。
     var fileBaseName: String {
         let t = FileNaming.normalize(title)
         if !t.isEmpty { return t }
-        return platform == .douyin ? "抖音视频" : "TikTok视频"
+        switch platform {
+        case .douyin: return "抖音视频"
+        case .tiktok: return "TikTok视频"
+        case .other: return "视频"
+        }
     }
 }
 

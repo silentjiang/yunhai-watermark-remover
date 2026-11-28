@@ -1,6 +1,6 @@
 import Foundation
 
-/// 通过内置的 yt-dlp 解析和下载 TikTok
+/// 通过内置的 yt-dlp 解析和下载 TikTok（也用于尝试解析其他来源的链接）
 enum TikTokService {
     static func ytdlpURL() throws -> URL {
         if let res = Bundle.main.resourceURL?.appendingPathComponent("yt-dlp"),
@@ -10,19 +10,21 @@ enum TikTokService {
         throw AppError("找不到内置的 yt-dlp。请用 ./build.sh 重新打包（会自动准备 yt-dlp）。")
     }
 
-    static func fetchInfo(url: URL) async throws -> VideoInfo {
+    /// platform 为 .other 时：用 yt-dlp 的 title 作为描述，错误信息不提 TikTok
+    static func fetchInfo(url: URL, platform: Platform = .tiktok) async throws -> VideoInfo {
+        let name = platform == .other ? "" : " TikTok "
         let tool = try ytdlpURL()
         let result = try await ProcessRunner.run(tool, ["-J", "--no-playlist", "--no-warnings", url.absoluteString])
         guard result.status == 0 else {
-            throw AppError("解析 TikTok 失败：" + ytdlpErrorText(result.stderr))
+            throw AppError("解析\(name)失败：" + ytdlpErrorText(result.stderr, platform: platform))
         }
         guard let obj = try? JSONSerialization.jsonObject(with: result.stdout) as? [String: Any] else {
-            throw AppError("解析 TikTok 失败：yt-dlp 返回的数据无法识别")
+            throw AppError("解析\(name)失败：yt-dlp 返回的数据无法识别")
         }
         let id = (obj["id"] as? String) ?? (obj["id"].map { "\($0)" } ?? "unknown")
         // 优先完整描述（含 #hashtag）；yt-dlp 的 title 可能被截断
         let desc = (obj["description"] as? String) ?? ""
-        let title = desc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let title = (platform == .other || desc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             ? ((obj["title"] as? String) ?? "") : desc
         let cover = (obj["thumbnail"] as? String).flatMap(URL.init(string:))
         let formats = (obj["formats"] as? [[String: Any]]) ?? []
@@ -50,13 +52,14 @@ enum TikTokService {
         if candidates.isEmpty {
             throw AppError("没有找到无水印的视频格式（可能是图文帖或该视频不可下载）")
         }
-        return VideoInfo(platform: .tiktok, id: id, title: title, coverURL: cover,
+        return VideoInfo(platform: platform, id: id, title: title, coverURL: cover,
                          pageURL: url, candidates: candidates)
     }
 
     static func download(info: VideoInfo, formatID: String, to dest: URL,
                          progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let tool = try ytdlpURL()
+        let name = info.platform == .other ? "" : "TikTok "
         // yt-dlp 的输出模板里 % 有特殊含义
         let template = dest.path.replacingOccurrences(of: "%", with: "%%")
         let args = ["-f", formatID, "--no-playlist", "--no-warnings", "--no-part",
@@ -67,21 +70,22 @@ enum TikTokService {
             if let v = Double(t) { progress(min(max(v / 100, 0), 1)) }
         }
         guard result.status == 0 else {
-            throw AppError("TikTok 下载失败：" + ytdlpErrorText(result.stderr))
+            throw AppError("\(name)下载失败：" + ytdlpErrorText(result.stderr, platform: info.platform))
         }
         guard FileManager.default.fileExists(atPath: dest.path) else {
-            throw AppError("TikTok 下载失败：yt-dlp 没有生成文件")
+            throw AppError("\(name)下载失败：yt-dlp 没有生成文件")
         }
         return dest
     }
 
-    static func ytdlpErrorText(_ data: Data) -> String {
+    static func ytdlpErrorText(_ data: Data, platform: Platform = .tiktok) -> String {
         let text = String(decoding: data, as: UTF8.self)
         let lines = text.split(separator: "\n").map(String.init)
         let err = lines.last { $0.contains("ERROR") } ?? lines.last ?? ""
         let lower = err.lowercased()
         if lower.contains("unable to download webpage") || lower.contains("timed out") || lower.contains("connection") {
-            return "网络连接失败，请检查网络（TikTok 在部分地区需要代理）。\n\(err)"
+            return platform == .tiktok ? "网络连接失败，请检查网络（TikTok 在部分地区需要代理）。\n\(err)"
+                : "网络连接失败，请检查网络。\n\(err)"
         }
         if lower.contains("private") { return "该视频是私密视频，无法下载。" }
         if lower.contains("unsupported url") { return "不支持的链接。" }

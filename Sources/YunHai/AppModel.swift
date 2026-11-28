@@ -11,6 +11,8 @@ final class AppModel: ObservableObject {
     @Published var statusText = ""
     @Published var errorText = ""
     @Published var savedFile: URL?
+    /// 「解析失败」提示框（没找到链接，或其他来源解析失败时弹出）
+    @Published var showParseFailedAlert = false
 
     private var task: Task<Void, Never>?
 
@@ -27,16 +29,14 @@ final class AppModel: ObservableObject {
         progress = 0
 
         guard let url = LinkParser.firstURL(in: inputText) else {
-            errorText = "没有在文字中找到链接。请粘贴抖音或 TikTok 的分享文字/链接。"
+            showParseFailedAlert = true
             return
         }
-        guard let platform = Platform.detect(url) else {
-            errorText = "暂不支持这个网站的链接：\(url.host ?? url.absoluteString)\n目前只支持抖音和 TikTok。"
-            return
-        }
+        // 不是抖音 / TikTok 的链接：用内置 yt-dlp 尝试解析
+        let platform = Platform.detect(url) ?? .other
 
         isParsing = true
-        statusText = "正在解析\(platform.rawValue)链接…"
+        statusText = platform == .other ? "正在解析链接…" : "正在解析\(platform.rawValue)链接…"
         task = Task { [weak self] in
             guard let self else { return }
             defer { self.isParsing = false }
@@ -45,6 +45,18 @@ final class AppModel: ObservableObject {
                 switch platform {
                 case .tiktok:
                     result = try await TikTokService.fetchInfo(url: url)
+                case .other:
+                    do {
+                        result = try await TikTokService.fetchInfo(url: url, platform: .other)
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        // yt-dlp 报错，或没有音视频合一的格式
+                        if Task.isCancelled { throw CancellationError() }
+                        self.statusText = ""
+                        self.showParseFailedAlert = true
+                        return
+                    }
                 case .douyin:
                     result = try await DouyinService.fetchInfo(url: url) { [weak self] in
                         self?.statusText = "抖音可能需要验证，请在弹出的窗口里完成滑块，完成后会自动继续。"

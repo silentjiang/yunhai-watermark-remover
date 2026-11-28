@@ -123,12 +123,17 @@ struct ContentView: View {
         .padding(18)
         .frame(minWidth: MainWindow.minWidth, maxWidth: MainWindow.maxWidth, minHeight: 520)
         .background(MainWindowConfigurator())
+        .alert("解析失败", isPresented: $model.showParseFailedAlert) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("来源无法解析，解析失败")
+        }
     }
 
     private let disclaimer = "本软件为开源工具，仅供个人学习与研究使用，不得用于任何商业用途。\n使用者应遵守其所在国家或地区的法律法规，以及所下载内容来源平台的用户协议。下载内容的版权归原作者所有，未经权利人许可，请勿二次传播或用于其他用途。\n本软件按「现状」提供，不作任何明示或默示的保证。在适用法律允许的最大范围内，开发者不对使用本软件产生的任何直接或间接后果承担责任。使用本软件即表示你已阅读并同意本声明。"
 
     private var inputTitle: some View {
-        Text("粘贴抖音 / TikTok 分享文字或链接").font(.headline).fixedSize()
+        Text("粘贴分享文字或链接").font(.headline).fixedSize()
     }
 
     private var qualityPicker: some View {
