@@ -100,7 +100,26 @@ enum LinkParser {
         var s = String(text[r])
         // 去掉结尾常见的标点
         while let last = s.last, ".,;!)]'".contains(last) { s.removeLast() }
-        return URL(string: s)
+        return URL(string: s).map(normalize)
+    }
+
+    /// 规范化少数网站的链接，让 yt-dlp 能识别：
+    /// B 站国际版 bilibili.com/en/video/BV… → bilibili.com/video/BV…，并去掉 share_source 等分享跟踪参数。
+    static func normalize(_ url: URL) -> URL {
+        guard let host = url.host?.lowercased(),
+              host == "bilibili.com" || host.hasSuffix(".bilibili.com"),
+              var c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        if c.path.lowercased().hasPrefix("/en/video/") {
+            c.path = "/video/" + c.path.dropFirst("/en/video/".count)
+        }
+        let tracking: Set<String> = ["share_source", "share_medium", "share_plat", "share_session_id",
+                                     "share_tag", "share_from", "spm_id_from", "vd_source", "unique_k",
+                                     "bbid", "ts", "timestamp"]
+        if let items = c.queryItems {
+            let kept = items.filter { !tracking.contains($0.name.lowercased()) }
+            c.queryItems = kept.isEmpty ? nil : kept
+        }
+        return c.url ?? url
     }
 }
 
