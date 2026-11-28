@@ -19,10 +19,10 @@ public static class HttpDownloader
     {
         using var resp = await SendWithTimeout(req, ct);
         if (!resp.IsSuccessStatusCode)
-            throw new AppError($"服务器返回 HTTP {(int)resp.StatusCode}");
+            throw DownloadError.FromHttpStatus((int)resp.StatusCode, req.RequestUri);
         var type = resp.Content.Headers.ContentType?.MediaType ?? "";
         if (type.Contains("text/html") || type.Contains("application/json"))
-            throw new AppError($"服务器返回的不是视频文件（{type}）");
+            throw DownloadError.FromRaw($"服务器返回的不是视频文件（Content-Type: {type}）");
 
         long total = resp.Content.Headers.ContentLength ?? -1;
         long written = 0;
@@ -42,7 +42,7 @@ public static class HttpDownloader
                     try { n = await src.ReadAsync(buf, readCts.Token); }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     {
-                        throw new AppError("网络错误：连接超时");
+                        throw DownloadError.FromRaw("read timed out (30s)");
                     }
                     if (n == 0) break;
                     await fs.WriteAsync(buf.AsMemory(0, n), ct);
@@ -55,8 +55,13 @@ public static class HttpDownloader
                 }
             }
             if (written < 1024)
-                throw new AppError($"下载到的文件过小（{written} 字节），可能链接已失效");
+                throw DownloadError.FromRaw($"下载到的文件过小（{written} 字节），可能链接已失效");
             if (total > 0) progress(1);
+        }
+        catch (Exception ex) when (ex is not DownloadError && ex is not OperationCanceledException)
+        {
+            TryDelete(dest);
+            throw DownloadError.FromException(ex);
         }
         catch
         {
@@ -75,11 +80,11 @@ public static class HttpDownloader
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new AppError("网络错误：连接超时");
+            throw DownloadError.FromRaw("connection timed out (30s)");
         }
         catch (HttpRequestException ex)
         {
-            throw new AppError("网络错误：" + ex.Message);
+            throw DownloadError.FromException(ex);
         }
     }
 

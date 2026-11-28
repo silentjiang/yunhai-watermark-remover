@@ -1,6 +1,6 @@
 # 云海去水印
 
-一个开源、免费的 macOS 小工具：粘贴抖音 / TikTok 的分享文字，解析出视频信息，下载**无水印**的原始视频到本地。
+一个开源、免费的 macOS 小工具：粘贴抖音 / TikTok 的分享文字，解析出视频信息，下载**无水印**的原始视频到本地。其他网站的链接（如 B 站）也会尝试解析下载，但不保证去水印。
 
 > **Windows 版**（Windows 10 / 11，x64 和 ARM64）见 [windows/](windows/README.md)，使用前请看 [Windows 使用说明](windows/Windows使用说明.md)。
 
@@ -9,6 +9,8 @@
 - 粘贴分享文字（里面带链接即可），自动提取第一个链接并识别平台
   - 抖音：`v.douyin.com`、`douyin.com`、`iesdouyin.com`
   - TikTok：`tiktok.com`、`vm.tiktok.com`、`vt.tiktok.com`
+  - 其他网站：交给 yt-dlp 尝试解析；解析不了时弹出「来源无法解析，解析失败」。B 站国际版链接（`bilibili.com/en/video/…`）会自动转成普通链接，并去掉 `share_source` 等分享跟踪参数
+  - 没找到链接时也会弹出同样的提示
 - 显示描述、封面、分辨率
 - 画质二选一（会记住选择）：
   - 「最高画质」（默认）：按 宽×高、再按码率选最大
@@ -17,8 +19,9 @@
 - 可自定义下载位置：主窗口顶部「保存到：」一行可以「更改…」「打开」「恢复默认」；文件夹不存在时下载时自动创建
 - 设置窗口（菜单「云海去水印 → 设置…」或 ⌘,）：下载位置、画质、「截断时另存完整描述 .txt」开关（默认开），和主界面共用同一份设置
 - 「仅下载音频」：提取视频本身的音轨，存为 .m4a（AAC），用系统自带的 AVFoundation；其他来源有单独的 m4a 音频时直接下载它
-- 其他来源（非抖音、非 TikTok）：用 yt-dlp 尝试解析，用内置的精简 ffmpeg 把最高分辨率的视频和最佳音频合并成 mp4（不转码）；打开「优先 H.264」时优先 avc1 视频 + m4a 音频
-- 文件名就是完整描述（含 #话题）；同名时自动加 " (2)"、" (3)"；描述为空时用「抖音视频」或「TikTok视频」（文件名里不含时间日期）
+- 其他来源（非抖音、非 TikTok）：用 yt-dlp 尝试解析，用内置的精简 ffmpeg 把最高分辨率的视频和最佳音频合并成 mp4（不转码）；打开「优先 H.264」时优先 avc1 视频 + m4a 音频。**只是尝试下载，不做去水印**；部分网站（例如需要会员的画质、限制境外访问的网站）可能下载失败
+- 下载失败时显示中文原因，例如「下载失败：服务器拒绝了下载请求（403）…」「视频不存在或已被删除」「网络连接失败，请检查网络」；原始英文错误写进系统日志
+- 文件名就是完整描述（含 #话题）；同名时自动加 " (2)"、" (3)"；描述为空时用「抖音视频」「TikTok视频」或「视频」（文件名里不含时间日期）
 - 描述太长（超过 230 字节）时文件名会被截断，同时在旁边另存一个同名 .txt，里面是完整描述（可在设置里关闭）
 - 下载完成后可「在访达中显示」
 - 暂不支持图文作品
@@ -26,6 +29,7 @@
 ## 原理
 
 - **TikTok**：调用 App 内置的 [yt-dlp](https://github.com/yt-dlp/yt-dlp)，过滤掉带水印的格式后下载。
+- **其他网站**：调用内置的 yt-dlp 解析；画面和声音分开的网站，用内置的精简 ffmpeg 合并（只重新封装，不转码）。
 - **抖音**：用内嵌的 WebKit 网页打开抖音网页版，截获页面自己请求到的视频详情数据，取其中的无水印播放地址（`play_addr` / `bit_rate`）下载。如果抖音弹出滑块验证，App 会显示一个窗口，在窗口里完成验证后会自动继续。
 
 ## 自己编译
@@ -67,13 +71,14 @@ open 云海去水印.app
 
 ## 第三方组件
 
-Mac 版 App 的 `Contents/Resources` 里随附以下独立程序，App 只是以子进程方式调用它们：
+Mac 版 App 的 `Contents/Resources` 里随附以下独立程序，App 只是以子进程方式调用它们（Windows 版打包在 exe 里，首次使用时释放到 `%LOCALAPPDATA%\云海去水印\`，详见 [windows/README.md](windows/README.md#第三方组件)）：
 
 - **yt-dlp**：许可证为 [Unlicense](https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE)（公有领域）。来源：https://github.com/yt-dlp/yt-dlp
 - **ffmpeg / ffprobe**：版本 9.1，许可证为 LGPL 2.1（GNU Lesser General Public License v2.1，全文见 [licenses/ffmpeg-LGPL-2.1.txt](licenses/ffmpeg-LGPL-2.1.txt)，App 内为 `Contents/Resources/COPYING.LGPLv2.1`）。
   - 源码：https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
-  - 作为独立的命令行程序随附，**没有修改 ffmpeg 源码**；未开启 GPL 和 nonfree 组件，静态链接，只依赖 macOS 系统库。
-  - 用 `scripts/build_ffmpeg.sh` 编译，configure 参数如下：
+  - 作为独立的命令行程序随附，**没有修改 ffmpeg 源码**；未开启 GPL 和 nonfree 组件，静态链接，只依赖系统库。
+  - 源码包已用 FFmpeg 官方发布公钥（指纹 `FCF986EA15E6E293A5644F10B4322F04D67658D8`）核对过 GPG 签名，SHA-256 为 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`。
+  - Mac 版用 `scripts/build_ffmpeg.sh` 编译，configure 参数如下（Windows 版见 `windows/scripts/build_ffmpeg_windows.sh`，组件开关相同）：
 
 ```text
 ./configure \

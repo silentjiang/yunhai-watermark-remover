@@ -38,11 +38,11 @@ Windows 11 有一个「智能应用控制」（Smart App Control）功能。它�
 
 ## 4. 杀毒软件提示
 
-本程序内置了开源下载工具 [yt-dlp](https://github.com/yt-dlp/yt-dlp)（用于 TikTok），第一次使用 TikTok 功能时会把它释放到 `%LOCALAPPDATA%\云海去水印\yt-dlp\`。yt-dlp 是用 PyInstaller 打包的 Python 程序，这类程序**偶尔会被个别杀毒软件误报**，这是 yt-dlp 社区已知的问题。
+本程序内置了开源下载工具 [yt-dlp](https://github.com/yt-dlp/yt-dlp)（用于 TikTok 和其他网站），第一次使用时会把它释放到 `%LOCALAPPDATA%\云海去水印\yt-dlp\`；解析其他网站时还会把内置的 ffmpeg（开源音视频工具，用来合并画面和声音）释放到 `%LOCALAPPDATA%\云海去水印\ffmpeg\`。yt-dlp 是用 PyInstaller 打包的 Python 程序，这类程序**偶尔会被个别杀毒软件误报**，这是 yt-dlp 社区已知的问题。
 
 - 作者在 Windows 11（x64）和 Windows 11 ARM 虚拟机上自测，两个版本都没有出现杀毒软件报警，但不能保证所有杀毒软件、所有版本都不误报。
 - 如果被误报，可以在杀毒软件里把上面的文件夹或本程序加入信任 / 排除列表。
-- 如果被删除，TikTok 解析会提示「无法启动 yt-dlp」，加入信任后重新打开程序即可（程序会自动重新释放）。
+- 如果被删除，TikTok 解析会提示「无法启动 yt-dlp」，加入信任后重新打开程序即可（程序会自动重新释放，ffmpeg 同理）。
 - 不放心的话，可以核对下载文件的 SHA-256（Releases 页面会写出来）。在 PowerShell 里运行：
 
 ```powershell
@@ -66,6 +66,12 @@ Get-FileHash .\yunhai-watermark-remover-windows-x64.exe -Algorithm SHA256
 **TikTok 解析失败、提示网络错误？**
 TikTok 在部分地区无法直接访问，需要你自己的网络能打开 tiktok.com。
 
+**能下载抖音、TikTok 以外的网站吗？**
+可以尝试。粘贴其他网站（例如 B 站）的链接，程序会用 yt-dlp 尝试解析；画面和声音分开的网站会用内置 ffmpeg 合并成 mp4。只是尝试下载，**不做去水印**；解析不了时会弹出「来源无法解析，解析失败」。B 站国际版链接（带 `/en/`）会自动转换。从海外访问国内网站可能很慢，需要会员的画质也下载不了。
+
+**下载失败，提示「服务器拒绝了下载请求（403）」等？**
+界面上显示的是中文原因。原始的英文错误记录在 `%LOCALAPPDATA%\云海去水印\logs\download.log`，反馈问题时可以附上。
+
 **第一次解析 TikTok 比较慢？**
 第一次需要释放 yt-dlp，并且 yt-dlp 每次启动要几秒钟，属于正常现象。
 
@@ -80,7 +86,7 @@ Windows 文件名不允许 `\ / : * ? " < > |` 这些字符，程序会换成对
 | 位置 | 内容 |
 | --- | --- |
 | `%APPDATA%\云海去水印\` | 设置（下载位置、画质等） |
-| `%LOCALAPPDATA%\云海去水印\` | 内置浏览器数据（含抖音网页的 cookies）和释放出来的 yt-dlp |
+| `%LOCALAPPDATA%\云海去水印\` | 内置浏览器数据（含抖音网页的 cookies）、释放出来的 yt-dlp 和 ffmpeg、下载失败日志 |
 
 彻底删除：删掉 exe，再删掉上面两个文件夹（在资源管理器地址栏输入 `%APPDATA%` 或 `%LOCALAPPDATA%` 回车即可找到）。下载的视频在你设置的下载位置，不会被删除。
 

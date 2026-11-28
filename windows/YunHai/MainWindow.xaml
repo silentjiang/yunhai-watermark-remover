@@ -41,7 +41,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock x:Name="InputTitle" Grid.Column="0" Text="粘贴抖音 / TikTok 分享文字或链接"
+                    <TextBlock x:Name="InputTitle" Grid.Column="0" Text="粘贴分享文字或链接"
                                FontWeight="Bold" VerticalAlignment="Center"/>
                     <StackPanel x:Name="QualityPicker" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                         <RadioButton x:Name="QHighest" Style="{StaticResource Segment}" Tag="5,0,0,5" GroupName="q"

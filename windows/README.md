@@ -2,6 +2,8 @@
 
 功能和界面与 Mac 版一致（Mac 版代码在仓库根目录，两者互不影响）。用 .NET 10 + WPF 重写，支持 Windows 10 / Windows 11。
 
+主要功能：抖音、TikTok 无水印下载；其他网站（如 B 站）的链接用内置 yt-dlp 尝试解析，画面和声音分开时用内置的精简 ffmpeg 合并成 mp4（不转码，不保证去水印），解析不了时弹出「来源无法解析，解析失败」；下载失败时显示中文原因。
+
 ## 下载哪个
 
 | 文件 | 适用 |
@@ -9,7 +11,7 @@
 | `yunhai-watermark-remover-windows-x64.exe` | 普通的 Windows 电脑（Intel / AMD 处理器） |
 | `yunhai-watermark-remover-windows-arm64.exe` | ARM 版 Windows，例如 Apple 芯片 Mac 上 Parallels 虚拟机里的 Win11 |
 
-从本仓库的 Releases 页面下载。单个 exe，不用安装，双击即可运行。设置保存在 `%APPDATA%\云海去水印\`，内置浏览器数据和 yt-dlp 释放在 `%LOCALAPPDATA%\云海去水印\`。
+从本仓库的 Releases 页面下载。单个 exe，不用安装，双击即可运行。设置保存在 `%APPDATA%\云海去水印\`，内置浏览器数据、yt-dlp 和 ffmpeg 释放在 `%LOCALAPPDATA%\云海去水印\`。
 
 ## 和 Mac 版的区别（只有系统差异）
 
@@ -19,7 +21,9 @@
 - 默认下载位置：系统「下载」文件夹里的 `云海去水印`
 - 文件名按 Windows 规则处理：`\ / : * ? " < > |` 换成全角字符；整个路径尽量不超过 259 个字符，放不下时截断并另存 .txt
 - 抖音用 Microsoft Edge WebView2（Win11 自带；Win10 一般随 Edge 已安装，缺少时会提示下载地址）
-- 「仅下载音频」：直接把视频里的音轨原样拷贝成 .m4a（无损，不重新编码），不需要 ffmpeg
+- 「仅下载音频」：抖音、TikTok 直接把视频里的音轨原样拷贝成 .m4a（无损，不重新编码），不用 ffmpeg；其他来源有单独的 m4a 音频时直接下载它
+- 内置的 ffmpeg 只有 x64 版：ARM 版 Windows 11 通过系统自带的 x64 模拟运行它（只做合并，耗时很短）
+- 下载失败的原始英文错误写在 `%LOCALAPPDATA%\云海去水印\logs\download.log`
 
 ## 第一次打开
 
@@ -27,13 +31,22 @@ exe 没有数字签名，第一次打开可能出现「Windows 已保护你的�
 
 ## 自己编译
 
-在 macOS 或 Linux（也可以在 Windows 的 Git Bash）上安装 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)，然后在本文件夹运行：
+在 macOS 或 Linux（也可以在 Windows 的 Git Bash）上安装 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 和 mingw-w64（Ubuntu：`apt install mingw-w64`；macOS：`brew install mingw-w64`），然后在本文件夹运行：
 
 ```bash
 ./build.sh
 ```
 
-会自动下载 yt-dlp 的 Windows 版（x64 和 ARM64）并打包进 exe，结果在 `dist/`。
+会自动下载 yt-dlp 的 Windows 版（x64 和 ARM64），并运行 `scripts/build_ffmpeg_windows.sh` 从官方源码交叉编译精简的 LGPL 版 ffmpeg / ffprobe（x64），一起打包进 exe，结果在 `dist/`。
+
+## 第三方组件
+
+exe 里打包了以下独立程序，第一次用到时释放到 `%LOCALAPPDATA%\云海去水印\`，程序只是以子进程方式调用它们：
+
+- **yt-dlp**（`yt-dlp\`）：许可证为 [Unlicense](https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE)（公有领域）。来源：https://github.com/yt-dlp/yt-dlp
+- **ffmpeg / ffprobe**（`ffmpeg\`，旁边附 `COPYING.LGPLv2.1.txt`）：版本 9.1，许可证为 LGPL 2.1（全文见 [../licenses/ffmpeg-LGPL-2.1.txt](../licenses/ffmpeg-LGPL-2.1.txt)）。
+  - 源码：https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz（已核对官方 GPG 签名，SHA-256 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`）
+  - **没有修改 ffmpeg 源码**；未开启 GPL 和 nonfree 组件；用 mingw-w64 静态编译，只依赖 Windows 系统 DLL；configure 参数见 `scripts/build_ffmpeg_windows.sh`。
 
 ## 免责声明 / Disclaimer
 
@@ -55,4 +68,4 @@ This software is provided "as is", without warranty of any kind, express or impl
 
 ## 许可证
 
-[MIT](../LICENSE)。内置的 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 为 Unlicense（公有领域）。
+[MIT](../LICENSE)。内置的 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 为 Unlicense（公有领域），内置的 ffmpeg 为 LGPL 2.1。

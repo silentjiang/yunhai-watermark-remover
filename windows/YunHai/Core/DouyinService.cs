@@ -191,7 +191,7 @@ public static class DouyinService
     public static async Task Download(IEnumerable<Uri> urls, string dest, string userAgent, string cookies,
                                       Action<double> progress, CancellationToken ct)
     {
-        Exception last = new AppError("没有可用的下载地址");
+        Exception last = new DownloadError(DownloadErrorText.Other);
         foreach (var u in urls)
         {
             ct.ThrowIfCancellationRequested();
@@ -211,6 +211,7 @@ public static class DouyinService
                 progress(0);
             }
         }
-        throw new AppError("抖音视频下载失败（所有地址都试过了）：" + last.Message);
+        // 所有地址都试过了：用最后一个地址的错误原因
+        throw DownloadError.FromException(last);
     }
 }

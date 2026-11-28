@@ -39,4 +39,12 @@
     <EmbeddedResource Include="..\tools\yt-dlp.exe" LogicalName="yt-dlp.exe" />
   </ItemGroup>
 
+  <!-- 精简 LGPL ffmpeg / ffprobe（x64；Windows 11 ARM 通过系统自带的 x64 模拟运行），
+       由 scripts/build_ffmpeg_windows.sh 编译，首次使用时释放到 %LOCALAPPDATA%\云海去水印\ffmpeg\ -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\tools\ffmpeg-win-x64\ffmpeg.exe" LogicalName="ffmpeg.exe" />
+    <EmbeddedResource Include="..\tools\ffmpeg-win-x64\ffprobe.exe" LogicalName="ffprobe.exe" />
+    <EmbeddedResource Include="..\tools\ffmpeg-win-x64\COPYING.LGPLv2.1" LogicalName="COPYING.LGPLv2.1.txt" />
+  </ItemGroup>
+
 </Project>

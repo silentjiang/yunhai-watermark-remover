@@ -234,22 +234,17 @@ public partial class MainWindow : Window
         var url = LinkParser.FirstUrl(Input.Text);
         if (url == null)
         {
-            SetError("没有在文字中找到链接。请粘贴抖音或 TikTok 的分享文字/链接。");
             UpdateUI();
+            ShowParseFailed();
             return;
         }
-        var platform = PlatformExt.Detect(url);
-        if (platform == null)
-        {
-            SetError($"暂不支持这个网站的链接：{(string.IsNullOrEmpty(url.Host) ? url.ToString() : url.Host)}\n目前只支持抖音和 TikTok。");
-            UpdateUI();
-            return;
-        }
+        // 不是抖音 / TikTok 的链接：用内置 yt-dlp 尝试解析
+        var platform = PlatformExt.Detect(url) ?? Platform.Other;
 
         var cts = new CancellationTokenSource();
         _cts = cts;
         _isParsing = true;
-        SetStatus($"正在解析{platform.Value.Name()}链接…");
+        SetStatus(platform == Platform.Other ? "正在解析链接…" : $"正在解析{platform.Name()}链接…");
         UpdateUI();
         try
         {
@@ -257,6 +252,26 @@ public partial class MainWindow : Window
             if (platform == Platform.TikTok)
             {
                 result = await TikTokService.FetchInfo(url, cts.Token);
+            }
+            else if (platform == Platform.Other)
+            {
+                try
+                {
+                    result = await TikTokService.FetchInfo(url, cts.Token, Platform.Other);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // yt-dlp 报错，或没有可用的视频格式
+                    DownloadErrorText.Log("其他来源解析失败：" + url + " | " + ex.Message);
+                    if (_cts == cts)
+                    {
+                        SetStatus("");
+                        _isParsing = false;
+                        UpdateUI();
+                        ShowParseFailed();
+                    }
+                    return;
+                }
             }
             else
             {
@@ -284,6 +299,10 @@ public partial class MainWindow : Window
             if (_cts == cts) { _isParsing = false; UpdateUI(); }
         }
     }
+
+    /// 「解析失败」提示框（没找到链接，或其他来源解析失败时弹出）
+    void ShowParseFailed() =>
+        MessageBox.Show(this, "来源无法解析，解析失败", "解析失败", MessageBoxButton.OK, MessageBoxImage.Warning);
 
     async void Download(Mode mode)
     {
@@ -326,18 +345,34 @@ public partial class MainWindow : Window
             }
             else videoPath = d.Path("mp4");
 
-            // 进度：只下视频时下载占 100%；需要导出音频时下载占 90%，导出占 10%
-            double scale = mode == Mode.Video ? 1.0 : 0.9;
-            Action<double> onProgress = p => Dispatcher.InvokeAsync(() => { if (_cts == cts) SetProgress(p * scale); });
+            // 其他来源「仅下载音频」且有 m4a 音频：直接下载音频，不经过视频
+            bool directAudio = mode == Mode.Audio && info.Platform == Platform.Other && info.HasM4AAudio;
+            if (directAudio) { step = "下载音频"; SetStatus("正在下载音频…"); }
 
-            if (cand.YtdlpFormat != null)
+            // 进度：只下视频时下载占 100%；需要导出音频时下载占 90%，导出占 10%
+            double scale = (mode == Mode.Video || directAudio) ? 1.0 : 0.9;
+            // 其他来源合并下载时 yt-dlp 会先后下载视频和音频，进度只增不减
+            Action<double> onProgress = p => Dispatcher.InvokeAsync(() =>
+            {
+                if (_cts == cts) SetProgress(Math.Max(Progress.Value, p * scale));
+            });
+
+            if (cand.YtdlpFormat != null && info.Platform == Platform.Other)
+            {
+                if (directAudio)
+                    await TikTokService.Download(info, cand.YtdlpFormat, d.Path("m4a"), onProgress, ct, TikTokService.OtherAudioArgs);
+                else
+                    await TikTokService.Download(info, cand.YtdlpFormat, videoPath, onProgress, ct,
+                        TikTokService.OtherVideoArgs(Prefs.QualityMode == QualityMode.PreferH264));
+            }
+            else if (cand.YtdlpFormat != null)
                 await TikTokService.Download(info, cand.YtdlpFormat, videoPath, onProgress, ct);
             else
                 await DouyinService.Download(cand.Urls, videoPath, DouyinWebFetcher.UserAgent, DouyinWebFetcher.CookieHeader, onProgress, ct);
             ct.ThrowIfCancellationRequested();
             if (mode != Mode.Audio) videoKept = videoPath;
 
-            if (mode != Mode.Video)
+            if (mode != Mode.Video && !directAudio)
             {
                 step = "提取音频";
                 SetStatus("正在提取音频…");
@@ -378,12 +413,21 @@ public partial class MainWindow : Window
                 else
                 {
                     SetStatus("");
-                    if (videoKept != null)
-                        SetError($"视频已保存（{Path.GetFileName(videoKept)}），但{step}失败：{error.Message}");
-                    else if (mode == Mode.Video)
+                    // 每条提示只加一层前缀
+                    string prefix = mode switch { Mode.Audio => "音频下载失败：", Mode.Both => "视频下载失败：", _ => "下载失败：" };
+                    if (step == "提取音频")
+                    {
+                        // AudioExtractor 的错误自带「提取音频失败」等说明
+                        var msg = error.Message.StartsWith("提取音频失败") ? error.Message : "提取音频失败：" + error.Message;
+                        SetError(videoKept != null ? $"视频已保存（{Path.GetFileName(videoKept)}），但{msg}" : msg);
+                    }
+                    else if (error is DownloadError de)
+                        SetError(prefix + de.Reason);
+                    else if (error is AppError)
+                        // 下载前的中文提示（下载文件夹不可用、找不到 yt-dlp 等），原样显示
                         SetError(error.Message);
                     else
-                        SetError($"{step}失败：{error.Message}");
+                        SetError(prefix + DownloadError.FromException(error).Reason);
                 }
             }
         }

@@ -4,11 +4,16 @@ using System.Text.RegularExpressions;
 
 namespace YunHai;
 
-public enum Platform { Douyin, TikTok }
+public enum Platform { Douyin, TikTok, Other }
 
 public static class PlatformExt
 {
-    public static string Name(this Platform p) => p == Platform.Douyin ? "抖音" : "TikTok";
+    public static string Name(this Platform p) => p switch
+    {
+        Platform.Douyin => "抖音",
+        Platform.TikTok => "TikTok",
+        _ => "其他来源",
+    };
 
     public static Platform? Detect(Uri url)
     {
@@ -28,7 +33,7 @@ public sealed class VideoCandidate
     public long Bitrate { get; init; }
     public bool? IsH264 { get; init; }          // null = 未知
     public string Label { get; init; } = "";
-    public string? YtdlpFormat { get; init; }   // TikTok：yt-dlp format_id
+    public string? YtdlpFormat { get; init; }   // TikTok / 其他来源：yt-dlp format_id
     public List<Uri> Urls { get; init; } = new(); // 抖音：直链（按顺序尝试）
 
     public long Pixels => (long)Width * Height;
@@ -51,6 +56,8 @@ public sealed class VideoInfo
     public Uri? CoverUrl { get; init; }
     public Uri PageUrl { get; init; } = null!;
     public List<VideoCandidate> Candidates { get; init; } = new();
+    /// 有单独的 m4a（AAC）音频格式（其他来源「仅下载音频」时直接下载它）
+    public bool HasM4AAudio { get; init; }
 
     /// 最高画质：宽×高 最大，其次码率最大。
     /// 优先 H.264：只在 H.264 里按同样规则选；找不到 H.264 就退回最高画质。
@@ -71,14 +78,19 @@ public sealed class VideoInfo
         return best;
     }
 
-    /// 用于文件名的描述；为空时用「抖音视频」/「TikTok视频」。
+    /// 用于文件名的描述；为空时用「抖音视频」/「TikTok视频」/「视频」。
     public string FileBaseName
     {
         get
         {
             var t = FileNaming.Normalize(Title);
             if (t.Length > 0) return t;
-            return Platform == Platform.Douyin ? "抖音视频" : "TikTok视频";
+            return Platform switch
+            {
+                Platform.Douyin => "抖音视频",
+                Platform.TikTok => "TikTok视频",
+                _ => "视频",
+            };
         }
     }
 }
@@ -99,7 +111,36 @@ public static class LinkParser
         if (!m.Success) return null;
         var s = m.Value;
         while (s.Length > 0 && ".,;!)]'".Contains(s[^1])) s = s[..^1];
-        return Uri.TryCreate(s, UriKind.Absolute, out var u) ? u : null;
+        return Uri.TryCreate(s, UriKind.Absolute, out var u) ? Normalize(u) : null;
+    }
+
+    static readonly HashSet<string> BilibiliTracking = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "share_source", "share_medium", "share_plat", "share_session_id", "share_tag", "share_from",
+        "spm_id_from", "vd_source", "unique_k", "bbid", "ts", "timestamp",
+    };
+
+    /// 规范化少数网站的链接，让 yt-dlp 能识别：
+    /// B 站国际版 bilibili.com/en/video/BV… → bilibili.com/video/BV…，并去掉 share_source 等分享跟踪参数。
+    public static Uri Normalize(Uri url)
+    {
+        var host = url.Host.ToLowerInvariant();
+        if (host != "bilibili.com" && !host.EndsWith(".bilibili.com")) return url;
+        var b = new UriBuilder(url);
+        var path = b.Path;
+        if (path.StartsWith("/en/video/", StringComparison.OrdinalIgnoreCase))
+            path = "/video/" + path["/en/video/".Length..];
+        b.Path = path;
+        var query = b.Query.TrimStart('?');
+        if (query.Length > 0)
+        {
+            var kept = query.Split('&', StringSplitOptions.RemoveEmptyEntries)
+                .Where(kv => !BilibiliTracking.Contains(Uri.UnescapeDataString(kv.Split('=')[0])))
+                .ToList();
+            b.Query = kept.Count == 0 ? "" : string.Join("&", kept);
+        }
+        if (b.Uri.IsDefaultPort) b.Port = -1;
+        return b.Uri;
     }
 }
 
