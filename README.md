@@ -63,9 +63,23 @@ open 云海去水印.app
 
 第一次打开如果系统提示「无法验证开发者」，请在「系统设置 → 隐私与安全性」里点「仍要打开」，或右键 App 选择「打开」。
 
-## 免责声明
+## 免责声明 / Disclaimer
 
-**本软件仅供个人学习使用，禁止任何违规商业用途。请尊重版权及平台条款，不得将去水印后的内容二次传播。严禁任何违反中国法律及使用者所在国家或地区法律的行为。使用本软件产生的一切后果由使用者自行承担，与本软件及开发者无关。**
+**免责声明**
+
+本软件为开源工具，仅供个人学习与研究使用，不得用于任何商业用途。
+
+使用者应遵守其所在国家或地区的法律法规，以及所下载内容来源平台（如抖音、TikTok 等）的用户协议。下载内容的版权归原作者所有，未经权利人许可，请勿二次传播或用于其他用途。
+
+本软件按「现状」提供，不作任何明示或默示的保证。在适用法律允许的最大范围内，开发者不对使用本软件产生的任何直接或间接后果承担责任。使用本软件即表示你已阅读并同意本声明。
+
+**Disclaimer**
+
+This is open-source software intended solely for personal learning and research. Commercial use is not permitted.
+
+Users must comply with the laws and regulations of their own country or region, as well as the terms of service of the platform the content comes from (such as Douyin, TikTok, and others). All downloaded content remains the property of its original creators. Do not redistribute or otherwise use it without the rights holder's permission.
+
+This software is provided "as is", without warranty of any kind, express or implied. To the maximum extent permitted by applicable law, the developer is not liable for any direct or indirect consequences arising from its use. By using this software, you acknowledge that you have read and agree to this disclaimer.
 
 ## 许可证
 
