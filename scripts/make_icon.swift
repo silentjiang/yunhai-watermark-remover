@@ -34,21 +34,45 @@ NSColor(srgbRed: 0xE1 / 255.0, green: 0xE1 / 255.0, blue: 0xE1 / 255.0, alpha: 1
 path.lineWidth = 1.5
 path.stroke()
 
-// 居中红色粗体 YH
-let font = NSFont(name: "Helvetica-Bold", size: 430)
-    ?? NSFont(name: "Arial-BoldMT", size: 430)
-    ?? NSFont.boldSystemFont(ofSize: 430)
-let red = NSColor(srgbRed: 0xE0 / 255.0, green: 0x20 / 255.0, blue: 0x20 / 255.0, alpha: 1)
-let text = NSAttributedString(string: "YH", attributes: [.font: font, .foregroundColor: red])
-// 按字形实际边界视觉居中（大写字母没有下伸部分）
-let line = CTLineCreateWithAttributedString(text)
-let glyphBounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-let x = rect.midX - glyphBounds.width / 2 - glyphBounds.minX
-let y = rect.midY - glyphBounds.height / 2 - glyphBounds.minY
-if let ctx = NSGraphicsContext.current?.cgContext {
-    ctx.textPosition = CGPoint(x: x, y: y)
+// 文字：红色 "YH"（上，大）+ 近黑「去水印」（下，小），整体在圆角矩形里垂直居中
+let red = NSColor(srgbRed: 0xE0 / 255.0, green: 0x20 / 255.0, blue: 0x20 / 255.0, alpha: 1)   // #E02020
+let nearBlack = NSColor(srgbRed: 0x1E / 255.0, green: 0x1E / 255.0, blue: 0x1E / 255.0, alpha: 1)   // #1E1E1E
+
+let yhFont = NSFont(name: "Helvetica-Bold", size: 380)
+    ?? NSFont(name: "Arial-BoldMT", size: 380)
+    ?? NSFont.boldSystemFont(ofSize: 380)
+let cnFont = NSFont(name: "PingFangSC-Semibold", size: 150)
+    ?? NSFont(name: "PingFangSC-Heavy", size: 150)
+    ?? NSFont.systemFont(ofSize: 150, weight: .heavy)
+
+func makeLine(_ string: String, _ font: NSFont, _ color: NSColor) -> (CTLine, CGRect) {
+    let text = NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color])
+    let line = CTLineCreateWithAttributedString(text)
+    // 用字形实际边界（不是字体行高）来定位，视觉上才居中
+    return (line, CTLineGetBoundsWithOptions(line, .useGlyphPathBounds))
+}
+
+let (yhLine, yhBounds) = makeLine("YH", yhFont, red)
+let (cnLine, cnBounds) = makeLine("去水印", cnFont, nearBlack)
+let gap: CGFloat = 70                       // YH 底部到「去水印」顶部的距离
+let groupHeight = yhBounds.height + gap + cnBounds.height
+// 以下 top 为「从上往下」的坐标；整体中心对齐圆角矩形中心
+let yhTop = (1024 - groupHeight) / 2
+let cnTop = yhTop + yhBounds.height + gap
+
+/// 把一行文字画在：水平居中，字形顶部在 top（从上往下）处
+func draw(_ line: CTLine, _ bounds: CGRect, top: CGFloat) {
+    guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+    let x = rect.midX - bounds.width / 2 - bounds.minX
+    let glyphTopY = CGFloat(size) - top          // CoreGraphics 坐标原点在左下角
+    ctx.textPosition = CGPoint(x: x, y: glyphTopY - bounds.maxY)
     CTLineDraw(line, ctx)
 }
+draw(yhLine, yhBounds, top: yhTop)
+draw(cnLine, cnBounds, top: cnTop)
+print(String(format: "YH: 顶 %.0f 底 %.0f 宽 %.0f；去水印: 顶 %.0f 底 %.0f 宽 %.0f（字体 %@）",
+             yhTop, yhTop + yhBounds.height, yhBounds.width,
+             cnTop, cnTop + cnBounds.height, cnBounds.width, cnFont.fontName))
 
 NSGraphicsContext.restoreGraphicsState()
 
