@@ -42,6 +42,8 @@ struct VideoInfo {
     var coverURL: URL?
     var pageURL: URL
     var candidates: [VideoCandidate]
+    /// 有单独的 m4a（AAC）音频格式（其他来源「仅下载音频」时直接下载它）
+    var hasM4AAudio = false
 
     /// 最高画质：宽×高 最大，其次码率最大。
     /// 优先 H.264：只在 H.264 里按同样规则选；找不到 H.264 就退回最高画质。

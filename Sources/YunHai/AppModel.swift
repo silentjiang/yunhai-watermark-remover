@@ -117,13 +117,32 @@ final class AppModel: ObservableObject {
                     videoPath = d.url("mp4")
                 }
 
+                // 其他来源「仅下载音频」且有 m4a 音频：直接下载音频，不经过视频
+                let directAudio = mode == .audio && info.platform == .other && info.hasM4AAudio
+                if directAudio { step = "下载音频" }
+
                 // 进度：只下视频时下载占 100%；需要导出音频时下载占 90%，导出占 10%
-                let scale = mode == .video ? 1.0 : 0.9
+                let scale = (mode == .video || directAudio) ? 1.0 : 0.9
                 weak let model = self
+                // 其他来源合并下载时 yt-dlp 会先后下载视频和音频，进度只增不减
                 let onProgress: @Sendable (Double) -> Void = { p in
-                    Task { @MainActor in model?.progress = p * scale }
+                    Task { @MainActor in
+                        guard let model else { return }
+                        model.progress = max(model.progress, p * scale)
+                    }
                 }
                 switch cand.source {
+                case .ytdlpFormat(let fid) where info.platform == .other:
+                    if directAudio {
+                        self.statusText = "正在下载音频…"
+                        _ = try await TikTokService.download(info: info, formatID: fid,
+                                                             formatArgs: TikTokService.otherAudioArgs,
+                                                             to: d.url("m4a"), progress: onProgress)
+                    } else {
+                        let args = TikTokService.otherVideoArgs(preferH264: Prefs.qualityMode == .preferH264)
+                        _ = try await TikTokService.download(info: info, formatID: fid, formatArgs: args,
+                                                             to: videoPath, progress: onProgress)
+                    }
                 case .ytdlpFormat(let fid):
                     _ = try await TikTokService.download(info: info, formatID: fid, to: videoPath, progress: onProgress)
                 case .urls(let urls):
@@ -131,7 +150,7 @@ final class AppModel: ObservableObject {
                 }
                 if mode != .audio { videoKept = videoPath }
 
-                if mode != .video {
+                if mode != .video && !directAudio {
                     step = "提取音频"
                     self.statusText = "正在提取音频…"
                     self.progress = 0.9

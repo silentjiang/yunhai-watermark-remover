@@ -98,6 +98,23 @@ cp "$YTDLP" "$APP/Contents/Resources/yt-dlp"
 chmod +x "$APP/Contents/Resources/yt-dlp"
 xattr -c "$APP/Contents/Resources/yt-dlp" 2>/dev/null || true
 
+# ffmpeg / ffprobe：精简 LGPL 版，只用于「其他来源」合并音视频（不转码）。
+# 没有 ../tools/ffmpeg-bin 就调用 scripts/build_ffmpeg.sh 从官方源码编译。
+FFMPEG_BIN="../tools/ffmpeg-bin"
+if [ ! -x "$FFMPEG_BIN/ffmpeg" ] || [ ! -x "$FFMPEG_BIN/ffprobe" ]; then
+    echo "==> 没找到 $FFMPEG_BIN，编译精简 ffmpeg"
+    ./scripts/build_ffmpeg.sh
+fi
+FFMPEG_LICENSE="../tools/ffmpeg-src/ffmpeg-9.1/COPYING.LGPLv2.1"
+[ -f "$FFMPEG_LICENSE" ] || FFMPEG_LICENSE="licenses/ffmpeg-LGPL-2.1.txt"
+echo "==> 使用 ffmpeg：$FFMPEG_BIN"
+for b in ffmpeg ffprobe; do
+    cp "$FFMPEG_BIN/$b" "$APP/Contents/Resources/$b"
+    chmod +x "$APP/Contents/Resources/$b"
+    xattr -c "$APP/Contents/Resources/$b" 2>/dev/null || true
+done
+cp "$FFMPEG_LICENSE" "$APP/Contents/Resources/COPYING.LGPLv2.1"
+
 # 确认 Info.plist 里的图标设置
 if [ "$(plutil -extract CFBundleIconFile raw "$APP/Contents/Info.plist" 2>/dev/null)" != "AppIcon" ]; then
     echo "错误：Info.plist 里 CFBundleIconFile 不是 AppIcon" >&2
@@ -105,7 +122,12 @@ if [ "$(plutil -extract CFBundleIconFile raw "$APP/Contents/Info.plist" 2>/dev/n
 fi
 
 echo "==> codesign"
-codesign --force --deep -s - "$APP"
+# 内置的命令行工具分别 ad hoc 签名，再签整个 App
+for b in yt-dlp ffmpeg ffprobe; do
+    codesign --force -s - "$APP/Contents/Resources/$b"
+done
+codesign --force -s - "$APP"
+codesign --verify --strict "$APP"
 
 # 每次都是重新生成的 .app，让访达/程序坞刷新图标缓存
 touch "$APP"
