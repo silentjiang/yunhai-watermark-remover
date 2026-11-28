@@ -14,7 +14,7 @@ public partial class MainWindow : Window
     public static readonly RoutedCommand ParseCommand = new();
     public static readonly RoutedCommand SettingsCommand = new();
 
-    const string DisclaimerText = "本软件仅供个人学习使用，禁止任何违规商业用途。请尊重版权及平台条款，不得将去水印后的内容二次传播。严禁任何违反中国法律及使用者所在国家或地区法律的行为。使用本软件产生的一切后果由使用者自行承担，与本软件及开发者无关。";
+    const string DisclaimerText = "本软件为开源工具，仅供个人学习与研究使用，不得用于任何商业用途。使用者应遵守其所在国家或地区的法律法规，以及所下载内容来源平台（如抖音、TikTok 等）的用户协议。下载内容的版权归原作者所有，未经权利人许可，请勿二次传播或用于其他用途。本软件按「现状」提供，不作任何明示或默示的保证。在适用法律允许的最大范围内，开发者不对使用本软件产生的任何直接或间接后果承担责任。使用本软件即表示你已阅读并同意本声明。";
 
     // 和 Mac 版一样：内容区 560×620，宽度可在 560–680 之间调整，最低 520 高
     const double ContentWidth = 560, ContentHeight = 620, ContentMinWidth = 560, ContentMaxWidth = 680, ContentMinHeight = 520;
