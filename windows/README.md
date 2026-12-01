@@ -11,7 +11,7 @@
 | `yunhai-watermark-remover-windows-x64.exe` | 普通的 Windows 电脑（Intel / AMD 处理器） |
 | `yunhai-watermark-remover-windows-arm64.exe` | ARM 版 Windows，例如 Apple 芯片 Mac 上 Parallels 虚拟机里的 Win11 |
 
-从本仓库的 Releases 页面下载。单个 exe，不用安装，双击即可运行。设置保存在 `%APPDATA%\云海去水印\`，内置浏览器数据、yt-dlp 和 ffmpeg 释放在 `%LOCALAPPDATA%\云海去水印\`。
+从本仓库的 Releases 页面下载。单个 exe，不用安装，双击即可运行。设置保存在 `%APPDATA%\云海去水印\`，内置浏览器数据、yt-dlp 和 ffmpeg 释放在 `%LOCALAPPDATA%\云海去水印\`。主窗口底部的「开源许可证与声明」会把许可证、免责声明和第三方组件声明释放到 `%LOCALAPPDATA%\云海去水印\licenses\` 并在资源管理器中打开。
 
 ## 和 Mac 版的区别（只有系统差异）
 
@@ -38,19 +38,21 @@ exe 没有数字签名，第一次打开可能出现「Windows 已保护你的�
 ./build.sh
 ```
 
-会自动下载 yt-dlp 的 Windows 版（x64 和 ARM64），并运行 `scripts/build_ffmpeg_windows.sh` 从官方源码交叉编译精简的 LGPL 版 ffmpeg / ffprobe（x64），一起打包进 exe，结果在 `dist/`。
+会自动下载 yt-dlp 2026.11.23 的 Windows 版（x64 和 ARM64，按 SHA-256 核对），并运行 `scripts/build_ffmpeg_windows.sh` 从官方源码交叉编译精简的 LGPL 版 ffmpeg / ffprobe（x64），一起打包进 exe，结果在 `dist/`。
 
 ## 第三方组件
 
+完整的许可证与第三方组件声明见 [../licenses/第三方组件声明.txt](../licenses/第三方组件声明.txt)。
+
 exe 里打包了以下独立程序，第一次用到时释放到 `%LOCALAPPDATA%\云海去水印\`，程序只是以子进程方式调用它们：
 
-- **yt-dlp**（`yt-dlp\`）：许可证为 [Unlicense](https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE)（公有领域）。来源：https://github.com/yt-dlp/yt-dlp
+- **yt-dlp** 2026.11.23（`yt-dlp\`）：许可证为 [Unlicense](https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE)（公有领域）。来源：https://github.com/yt-dlp/yt-dlp
 - **ffmpeg / ffprobe**（`ffmpeg\`，旁边附 `COPYING.LGPLv2.1.txt`）：版本 9.1，许可证为 LGPL 2.1（全文见 [../licenses/ffmpeg-LGPL-2.1.txt](../licenses/ffmpeg-LGPL-2.1.txt)）。
-  - 源码：https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz（已核对官方 GPG 签名，SHA-256 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`）
+  - 源码：每个 GitHub Release 的附件里都有对应的源码包 `ffmpeg-9.1.tar.xz`，也可以从官方下载 https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz（已核对官方 GPG 签名，SHA-256 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`）
   - **没有修改 ffmpeg 源码**；未开启 GPL 和 nonfree 组件；用 mingw-w64 静态编译，只依赖 Windows 系统 DLL；configure 参数见 `scripts/build_ffmpeg_windows.sh`。
 - **yt-dlp 内部打包的第三方组件**（Python 等）：许可证全文见 [../licenses/yt-dlp-THIRD_PARTY_LICENSES.txt](../licenses/yt-dlp-THIRD_PARTY_LICENSES.txt)。
-- **.NET 运行时**（self-contained 打包）：MIT，见 [../licenses/](../licenses/) 里的 dotnet 相关文件。
-- **Microsoft WebView2 SDK**：BSD 风格许可证，见 [../licenses/WebView2-SDK-LICENSE.txt](../licenses/WebView2-SDK-LICENSE.txt)。
+- **.NET 运行时** 10.0.15（self-contained 打包）：MIT，见 [../licenses/](../licenses/) 里的 dotnet 相关文件。
+- **Microsoft WebView2 SDK** 1.0.4370.26：BSD 风格许可证，见 [../licenses/WebView2-SDK-LICENSE.txt](../licenses/WebView2-SDK-LICENSE.txt)。
 
 ## 免责声明 / Disclaimer
 
@@ -72,4 +74,4 @@ This software is provided "as is", without warranty of any kind, express or impl
 
 ## 许可证
 
-[MIT](../LICENSE)。内置的 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 为 Unlicense（公有领域），内置的 ffmpeg 为 LGPL 2.1。
+[MIT](../LICENSE)。内置的 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 为 Unlicense（公有领域），内置的 ffmpeg 为 LGPL 2.1，其他第三方组件见上面的「第三方组件」。

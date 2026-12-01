@@ -59,8 +59,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleDisplayName</key><string>云海去水印</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.2.0</string>
-    <key>CFBundleVersion</key><string>6</string>
+    <key>CFBundleShortVersionString</key><string>1.3.0</string>
+    <key>CFBundleVersion</key><string>7</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -72,14 +72,18 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# yt-dlp：优先 tools/yt-dlp（本项目内），其次 ../tools/yt-dlp；都没有就从官方地址下载
-YTDLP_URL="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos"
-if [ -f "tools/yt-dlp" ]; then
-    YTDLP="tools/yt-dlp"
-elif [ -f "../tools/yt-dlp" ]; then
-    YTDLP="../tools/yt-dlp"
-else
-    echo "==> 没找到 yt-dlp（TikTok 下载需要它），正在从官方地址下载："
+# yt-dlp：固定版本（与 licenses/第三方组件声明.txt 一致），按 SHA-256 核对。
+# 优先 tools/yt-dlp（本项目内），其次 ../tools/yt-dlp；都没有或版本不对时从官方地址下载。
+YTDLP_VERSION="2026.11.23"
+YTDLP_SHA256="57654854886d0398a798895aadf5173e2749fbb5e249b9f3728022ab376e11fb"
+YTDLP_URL="https://github.com/yt-dlp/yt-dlp/releases/download/$YTDLP_VERSION/yt-dlp_macos"
+sha_of() { shasum -a 256 "$1" | awk '{print $1}'; }
+YTDLP=""
+for f in tools/yt-dlp ../tools/yt-dlp; do
+    if [ -f "$f" ] && [ "$(sha_of "$f")" = "$YTDLP_SHA256" ]; then YTDLP="$f"; break; fi
+done
+if [ -z "$YTDLP" ]; then
+    echo "==> 没找到 yt-dlp $YTDLP_VERSION（TikTok 和其他来源需要它），正在从官方地址下载："
     echo "    $YTDLP_URL"
     echo "    （yt-dlp 是开源软件，许可证为 Unlicense）"
     mkdir -p tools
@@ -87,6 +91,11 @@ else
         rm -f "tools/yt-dlp.download"
         echo "错误：下载 yt-dlp 失败。请检查网络，或手动下载 $YTDLP_URL" >&2
         echo "      保存为 $(pwd)/tools/yt-dlp 后重新运行 ./build.sh" >&2
+        exit 1
+    fi
+    if [ "$(sha_of tools/yt-dlp.download)" != "$YTDLP_SHA256" ]; then
+        rm -f "tools/yt-dlp.download"
+        echo "错误：下载的 yt-dlp 的 SHA-256 不对" >&2
         exit 1
     fi
     mv "tools/yt-dlp.download" "tools/yt-dlp"
@@ -105,15 +114,19 @@ if [ ! -x "$FFMPEG_BIN/ffmpeg" ] || [ ! -x "$FFMPEG_BIN/ffprobe" ]; then
     echo "==> 没找到 $FFMPEG_BIN，编译精简 ffmpeg"
     ./scripts/build_ffmpeg.sh
 fi
-FFMPEG_LICENSE="../tools/ffmpeg-src/ffmpeg-9.1/COPYING.LGPLv2.1"
-[ -f "$FFMPEG_LICENSE" ] || FFMPEG_LICENSE="licenses/ffmpeg-LGPL-2.1.txt"
 echo "==> 使用 ffmpeg：$FFMPEG_BIN"
 for b in ffmpeg ffprobe; do
     cp "$FFMPEG_BIN/$b" "$APP/Contents/Resources/$b"
     chmod +x "$APP/Contents/Resources/$b"
     xattr -c "$APP/Contents/Resources/$b" 2>/dev/null || true
 done
-cp "$FFMPEG_LICENSE" "$APP/Contents/Resources/COPYING.LGPLv2.1"
+
+# 许可证与声明：本项目 MIT 许可证、免责声明、第三方组件声明和各组件许可证全文，
+# 放进 Contents/Resources/licenses/（主窗口底部「开源许可证与声明」会打开这个文件夹）
+echo "==> 复制许可证与声明"
+mkdir -p "$APP/Contents/Resources/licenses"
+cp licenses/* "$APP/Contents/Resources/licenses/"
+cp LICENSE "$APP/Contents/Resources/licenses/云海去水印-LICENSE.txt"
 
 # 确认 Info.plist 里的图标设置
 if [ "$(plutil -extract CFBundleIconFile raw "$APP/Contents/Info.plist" 2>/dev/null)" != "AppIcon" ]; then

@@ -55,7 +55,31 @@ public partial class MainWindow : Window
         UpdateUI();
     }
 
-    /// 当前版本号，例如 v1.2.0（从程序集的版本信息读取，不写死）
+    /// 把打包在 exe 里的许可证与声明释放到 %LOCALAPPDATA%\云海去水印\licenses\，再用资源管理器打开
+    void Licenses_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var asm = System.Reflection.Assembly.GetExecutingAssembly();
+            var dir = Path.Combine(Prefs.LocalDataDir, "licenses");
+            Directory.CreateDirectory(dir);
+            const string prefix = "licenses/";
+            foreach (var name in asm.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal)))
+            {
+                using var res = asm.GetManifestResourceStream(name);
+                if (res == null) continue;
+                using var fs = File.Create(Path.Combine(dir, name[prefix.Length..]));
+                res.CopyTo(fs);
+            }
+            Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "无法打开许可证文件夹：" + ex.Message, "云海去水印");
+        }
+    }
+
+    /// 当前版本号，例如 v1.3.0（从程序集的版本信息读取，不写死）
     static string VersionText
     {
         get

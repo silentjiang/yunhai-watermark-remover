@@ -25,7 +25,8 @@
 - 描述太长（超过 230 字节）时文件名会被截断，同时在旁边另存一个同名 .txt，里面是完整描述（可在设置里关闭）
 - 解析时如果链接和上一次解析的完全一样（可能这次没复制成功），先弹框提醒，可选「继续解析」或「取消」（只在本次运行期间记住上一次的链接）
 - 下载成功后弹出「下载成功」提示框（文件名和所在文件夹），并播放一声系统提示音（设置里可关闭）；可「在访达中显示」
-- 窗口标题显示当前版本号，例如「云海去水印 v1.2.0」
+- 窗口标题显示当前版本号，例如「云海去水印 v1.3.0」
+- 主窗口底部「开源许可证与声明」：在访达中打开 App 里的许可证文件夹（本项目许可证、免责声明、第三方组件声明）
 - 暂不支持图文作品
 
 ## 原理
@@ -57,8 +58,10 @@ xcode-select --install
 
 会生成 `云海去水印.app`（已做本地 ad-hoc 签名）。
 
-- **yt-dlp 会自动下载**：TikTok 下载依赖 [yt-dlp](https://github.com/yt-dlp/yt-dlp)。`build.sh` 依次查找 `tools/yt-dlp`、`../tools/yt-dlp`，都没有时自动从官方地址 `https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos` 下载到 `tools/yt-dlp`，然后打包进 App。yt-dlp 的许可证为 [Unlicense](https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE)（公有领域）。
+- **yt-dlp 会自动下载**：TikTok 和其他来源依赖 [yt-dlp](https://github.com/yt-dlp/yt-dlp)，版本固定为 2026.11.23。`build.sh` 依次查找 `tools/yt-dlp`、`../tools/yt-dlp`，按 SHA-256 核对版本；都没有或版本不对时，从官方地址 `https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp_macos` 下载到 `tools/yt-dlp`，核对后打包进 App。yt-dlp 的许可证为 [Unlicense](https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE)（公有领域）。
 - **ffmpeg 会自动编译**：「其他来源」需要把无声的高画质视频和单独的音频合并成 mp4。`build.sh` 查找 `../tools/ffmpeg-bin/ffmpeg` 和 `ffprobe`，没有时运行 `scripts/build_ffmpeg.sh`，从官方源码编译精简的 LGPL 版（只做重新封装、合并，不转码，只依赖系统库），见下方「第三方组件」。
+- **许可证**：`licenses/` 里的所有文件和 `LICENSE` 会复制到 App 的 `Contents/Resources/licenses/`。
+- **发布用的 zip**：运行 `./scripts/package_mac.sh`，生成 `dist/yunhai-watermark-remover-mac-arm64.zip`，里面是 `云海去水印.app` 和 `许可证与声明/` 文件夹。
 - **图标**：由 `scripts/make_icon.swift` 在编译时生成 `icon-1024.png`，再用 `sips` + `iconutil` 打包成 `AppIcon.icns`。
 
 ## 打开
@@ -73,19 +76,21 @@ open 云海去水印.app
 
 ## 第三方组件
 
+完整的许可证与第三方组件声明见 [licenses/第三方组件声明.txt](licenses/第三方组件声明.txt)，免责声明见 [licenses/免责声明.txt](licenses/免责声明.txt)。这些文件也随安装包分发：Mac 版在 App 的 `Contents/Resources/licenses/` 和 zip 里的 `许可证与声明/` 文件夹；Windows 版打包在 exe 里，点主窗口底部「开源许可证与声明」会释放出来并打开。
+
 Mac 版 App 的 `Contents/Resources` 里随附以下独立程序，App 只是以子进程方式调用它们（Windows 版打包在 exe 里，首次使用时释放到 `%LOCALAPPDATA%\云海去水印\`，详见 [windows/README.md](windows/README.md#第三方组件)）：
 
-- **yt-dlp**：许可证为 [Unlicense](https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE)（公有领域）。来源：https://github.com/yt-dlp/yt-dlp
+- **yt-dlp** 2026.11.23：许可证为 [Unlicense](https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE)（公有领域）。来源：https://github.com/yt-dlp/yt-dlp
   - 随附的是 yt-dlp 官方发布的单文件可执行程序（未修改）。这类程序内部打包了 Python 及若干第三方库（例如 Python、OpenSSL、mutagen、certifi 等），它们各有自己的许可证（包括 GPL、LGPL、MPL 等），全文见 yt-dlp 官方提供的 [licenses/yt-dlp-THIRD_PARTY_LICENSES.txt](licenses/yt-dlp-THIRD_PARTY_LICENSES.txt)。这些组件的源码可从各自的原项目获取；按该文件说明，也可以向 yt-dlp 维护者索取。
-- **ffmpeg / ffprobe**：版本 9.1，许可证为 LGPL 2.1（GNU Lesser General Public License v2.1，全文见 [licenses/ffmpeg-LGPL-2.1.txt](licenses/ffmpeg-LGPL-2.1.txt)，App 内为 `Contents/Resources/COPYING.LGPLv2.1`）。
-  - 源码：https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+- **ffmpeg / ffprobe**：版本 9.1，许可证为 LGPL 2.1（GNU Lesser General Public License v2.1，全文见 [licenses/ffmpeg-LGPL-2.1.txt](licenses/ffmpeg-LGPL-2.1.txt)）。
+  - 源码：每个 GitHub Release 的附件里都有对应的源码包 `ffmpeg-9.1.tar.xz`；也可以从官方下载 https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
   - 作为独立的命令行程序随附，**没有修改 ffmpeg 源码**；未开启 GPL 和 nonfree 组件，静态链接，只依赖系统库。
   - 源码包已用 FFmpeg 官方发布公钥（指纹 `FCF986EA15E6E293A5644F10B4322F04D67658D8`）核对过 GPG 签名，SHA-256 为 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`。
   - Mac 版用 `scripts/build_ffmpeg.sh` 编译，configure 参数如下（Windows 版见 `windows/scripts/build_ffmpeg_windows.sh`，组件开关相同）：
 
 ```text
 ./configure \
-    --prefix="$SRC_DIR/install" \
+    --prefix=/usr/local \
     --cc=/usr/bin/clang \
     --arch=arm64 --target-os=darwin \
     --extra-cflags=-mmacosx-version-min=14.0 \

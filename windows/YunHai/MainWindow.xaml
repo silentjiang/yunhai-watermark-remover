@@ -21,6 +21,10 @@
     <!-- 内容区 560×620（和 Mac 版一样），可在 560–680 宽之间调整 -->
     <Grid x:Name="Root" Width="560" Height="620">
         <DockPanel Margin="18" LastChildFill="True">
+            <!-- 最底部：开源许可证与声明 -->
+            <TextBlock DockPanel.Dock="Bottom" Margin="0,6,0,0" HorizontalAlignment="Center" FontSize="12">
+                <Hyperlink Click="Licenses_Click">开源许可证与声明</Hyperlink>
+            </TextBlock>
             <!-- 底部免责声明 -->
             <TextBlock x:Name="Disclaimer" DockPanel.Dock="Bottom" Margin="0,14,0,0"
                        FontSize="13" FontWeight="Black" Foreground="Black"

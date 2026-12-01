@@ -6,15 +6,21 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 mkdir -p tools dist
+# yt-dlp：固定版本（与 licenses/第三方组件声明.txt 一致），按 SHA-256 核对，不对就重新下载
+YTDLP_VERSION="2026.11.23"
+sha_of() { if command -v sha256sum >/dev/null; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi; }
 fetch() {
-    local name="$1"
-    if [ ! -s "tools/$name" ]; then
-        echo "==> 下载 $name"
-        curl -fL -o "tools/$name" "https://github.com/yt-dlp/yt-dlp/releases/latest/download/$name"
+    local name="$1" sha="$2"
+    if [ -s "tools/$name" ] && [ "$(sha_of "tools/$name")" = "$sha" ]; then return; fi
+    echo "==> 下载 yt-dlp $YTDLP_VERSION：$name"
+    curl -fL -o "tools/$name.download" "https://github.com/yt-dlp/yt-dlp/releases/download/$YTDLP_VERSION/$name"
+    if [ "$(sha_of "tools/$name.download")" != "$sha" ]; then
+        rm -f "tools/$name.download"; echo "错误：$name 的 SHA-256 不对" >&2; exit 1
     fi
+    mv "tools/$name.download" "tools/$name"
 }
-fetch yt-dlp.exe
-fetch yt-dlp_arm64.exe
+fetch yt-dlp.exe 622ed48023cac1daa52a3bf3a6ac38f03514de214b5f0fa069389fd0f6d17e5c
+fetch yt-dlp_arm64.exe 9bb324203d02970b70dab6c9f6a48bd5ff185db7859d562cdacd1dc655ccb72a
 
 # 精简 LGPL ffmpeg（x64，两个版本都用它），需要 mingw-w64；已编译过就跳过
 ./scripts/build_ffmpeg_windows.sh

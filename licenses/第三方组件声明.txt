@@ -1,0 +1,139 @@
+云海去水印 v1.3.0 —— 许可证与第三方组件声明
+Third-Party Notices
+
+本文件说明「云海去水印」本身的许可证，以及安装包里随附的每一个第三方组件：
+名称、版本、许可证、许可证全文所在的文件、源码从哪里获取。
+本文件夹（licenses）里的文件，在 Mac 版 App 内位于
+  云海去水印.app/Contents/Resources/licenses/
+Mac 版下载的 zip 里另有一份「许可证与声明」文件夹；
+Windows 版打包在 exe 里，点主窗口底部的「开源许可证与声明」会释放到
+  %LOCALAPPDATA%\云海去水印\licenses\
+并在资源管理器中打开。
+源码仓库：https://github.com/silentjiang/yunhai-watermark-remover
+
+
+================================================================
+一、云海去水印本身
+================================================================
+
+许可证：MIT License
+全文：云海去水印-LICENSE.txt（仓库根目录的 LICENSE）
+源码：https://github.com/silentjiang/yunhai-watermark-remover
+
+MIT 许可证只适用于本项目自己写的代码。下面的第三方组件各自遵循
+自己的许可证，不受 MIT 许可证约束。
+
+
+================================================================
+二、Mac 版和 Windows 版都包含
+================================================================
+
+1. yt-dlp
+----------------------------------------------------------------
+版本：2026.11.23（官方发布的单文件可执行程序，未修改）
+  Mac 版：yt-dlp_macos
+  Windows x64 版：yt-dlp.exe
+  Windows ARM64 版：yt-dlp_arm64.exe
+许可证：Unlicense（公有领域）
+官网 / 源码：https://github.com/yt-dlp/yt-dlp
+本程序的用法：作为独立程序，以子进程方式调用。
+
+yt-dlp 的官方可执行程序是用 PyInstaller 打包的，内部包含 Python 解释器
+和一批第三方库。它们各有自己的许可证，全文见
+  yt-dlp-THIRD_PARTY_LICENSES.txt
+（这是 yt-dlp 官方随发布包提供的原文件，未修改。）其中包括：
+
+  Python (PSF-2.0)、bzip2、libffi (MIT)、SQLite (公有领域)、liblzma (0BSD)、
+  mpdecimal (BSD-2-Clause)、zlib、Expat (MIT)、ncurses、
+  libgcc (GPL-3.0 with GCC Runtime Library Exception)、libuuid (BSD-3-Clause)、
+  libintl (LGPL-2.1-or-later)、libidn2 (LGPL-3.0-or-later)、
+  libunistring (LGPL-3.0-or-later)、curl-impersonate (MIT)、curl、
+  BoringSSL (Apache-2.0)、c-ares、nghttp2、ngtcp2、nghttp3 (MIT)、
+  zstd (BSD-3-Clause)、brotli (MIT)、curl_cffi (MIT)、Tornado (Apache-2.0)、
+  httpx (BSD-3-Clause)、cffi (MIT-0)、pycparser (BSD-3-Clause)、
+  mutagen (GPL-2.0-or-later)、PyCryptodome、certifi (MPL-2.0)、
+  requests (Apache-2.0)、charset-normalizer (MIT)、idna (BSD-3-Clause)、
+  urllib3 (MIT)、SecretStorage (BSD-3-Clause)、cryptography (Apache-2.0)、
+  Jeepney (MIT)、websockets (BSD-3-Clause)、Meriyah (ISC)、Astring (MIT)
+（以 yt-dlp-THIRD_PARTY_LICENSES.txt 为准；不同平台的可执行程序实际包含的
+组件可能是这份清单的子集。）
+
+关于 GPL / LGPL / MPL 组件的源码：
+  - 以上组件的源码可以从各自的原项目获取，文件里列出了每个组件的网址。
+  - yt-dlp 官方在该文件开头承诺：如果无法获取，维护者会按许可证义务提供源码，
+    联系方式 maintainers@yt-dlp.org。
+  - 云海去水印免费、非商业地原样转发 yt-dlp 官方发布的程序，没有修改。
+    对应版本的完整发布（含可执行程序和源码包）在：
+    https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23
+
+
+2. FFmpeg（ffmpeg / ffprobe）
+----------------------------------------------------------------
+版本：9.1
+许可证：GNU Lesser General Public License v2.1 或更高版本（LGPL 2.1+）
+全文：ffmpeg-LGPL-2.1.txt
+官网：https://ffmpeg.org/
+
+本程序随附的是从 FFmpeg 官方源码自行编译的精简版：
+  - 没有修改 FFmpeg 的任何源码；
+  - 没有开启 GPL、version3、nonfree 组件（--disable-gpl --disable-nonfree
+    --disable-version3），所以整体按 LGPL 2.1 授权；
+  - 只开启重新封装（合并画面和声音）需要的组件，不做转码；
+  - 作为独立程序，以子进程方式调用；
+  - Windows ARM64 版随附的是 x64 版 ffmpeg，由 Windows 11 自带的 x64 模拟运行。
+
+源码：
+  - 每个 GitHub Release 的附件里都有完全对应的源码包 ffmpeg-9.1.tar.xz；
+  - 也可以从官方下载：https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+  - SHA-256：1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+    （已用 FFmpeg 官方发布公钥 FCF986EA15E6E293A5644F10B4322F04D67658D8
+    核对过 GPG 签名）
+编译方法（configure 参数）：
+  - Mac 版：仓库里的 scripts/build_ffmpeg.sh
+  - Windows 版：仓库里的 windows/scripts/build_ffmpeg_windows.sh
+  运行 ffmpeg -version 也可以看到完整的 configure 参数。
+
+你可以用自己修改过的 FFmpeg 替换随附的版本：
+  - Mac 版：替换 云海去水印.app/Contents/Resources/ 里的 ffmpeg 和 ffprobe
+    （替换后需要重新做 ad-hoc 签名：codesign --force -s - 云海去水印.app）；
+  - Windows 版：从源码重新编译（windows/build.sh）。
+
+
+================================================================
+三、只有 Windows 版包含
+================================================================
+
+3. .NET 运行时
+----------------------------------------------------------------
+版本：10.0.15（Microsoft.NETCore.App、Microsoft.WindowsDesktop.App，
+      以 self-contained 方式打包进 exe）
+许可证：MIT License
+全文：dotnet-runtime-LICENSE.txt、dotnet-windowsdesktop-LICENSE.txt
+第三方声明：dotnet-runtime-THIRD-PARTY-NOTICES.txt
+源码：https://github.com/dotnet/runtime 、https://github.com/dotnet/wpf 、
+      https://github.com/dotnet/winforms
+
+4. Microsoft WebView2 SDK
+----------------------------------------------------------------
+版本：1.0.4370.26（NuGet 包 Microsoft.Web.WebView2）
+许可证：BSD 风格许可证（Copyright (C) Microsoft Corporation）
+全文：WebView2-SDK-LICENSE.txt
+说明：WebView2 运行时本身不随本程序分发，使用 Windows 系统已安装的版本。
+
+
+================================================================
+四、Mac 版使用的系统组件
+================================================================
+
+Mac 版的界面和网络、音视频处理使用 macOS 自带的系统框架
+（SwiftUI、AppKit、WebKit、AVFoundation 等），这些框架不随本程序分发。
+
+
+================================================================
+五、免责声明
+================================================================
+
+见同一文件夹里的「免责声明.txt」。
+
+
+如果发现这里漏列了某个组件或许可证，请在 GitHub 仓库提 Issue。

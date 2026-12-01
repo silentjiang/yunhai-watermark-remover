@@ -57,8 +57,10 @@ fi
 
 cd "$SRC"
 echo "==> configure"
+# --prefix 用中性的 /usr/local：它会被写进 ffmpeg -version 显示的配置里，
+# 不用本机路径，避免暴露用户名和文件夹结构（本脚本不运行 make install）。
 ./configure \
-    --prefix="$SRC_DIR/install" \
+    --prefix=/usr/local \
     --cc=/usr/bin/clang \
     --arch=arm64 --target-os=darwin \
     --extra-cflags=-mmacosx-version-min=14.0 \
@@ -91,6 +93,14 @@ for b in ffmpeg ffprobe; do
     echo "$b:"; echo "$deps" | sed 's/^/    /'
     if echo "$deps" | grep -vqE '^(/usr/lib/|/System/Library/)'; then
         echo "错误：$b 依赖了非系统库" >&2
+        exit 1
+    fi
+done
+
+echo "==> 检查没有写进本机路径"
+for b in ffmpeg ffprobe; do
+    if LC_ALL=C grep -qa -e "$HOME" -e "$SRC_DIR" "$BIN_DIR/$b"; then
+        echo "错误：$b 里含有本机路径" >&2
         exit 1
     fi
 done

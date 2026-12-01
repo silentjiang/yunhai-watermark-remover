@@ -43,8 +43,9 @@ tar -xf "$TARBALL" -C "$BUILD"
 cd "$BUILD/ffmpeg-$FFMPEG_VERSION"
 
 echo "==> configure"
+# --prefix 用中性的 /usr/local：它会被写进 ffmpeg -version 显示的配置里，不用本机路径（本脚本不运行 make install）。
 ./configure \
-    --prefix="$BUILD/install" \
+    --prefix=/usr/local \
     --enable-cross-compile --cross-prefix=x86_64-w64-mingw32- \
     --arch=x86_64 --target-os=mingw32 \
     --extra-ldflags="-static -static-libgcc" \
@@ -79,5 +80,11 @@ done
 if x86_64-w64-mingw32-objdump -p "$BIN_DIR/ffmpeg.exe" | grep "DLL Name" | grep -qiE 'libgcc|libwinpthread|libstdc'; then
     echo "错误：依赖了 mingw 运行库 DLL" >&2; exit 1
 fi
+echo "==> 检查没有写进本机路径"
+for b in ffmpeg.exe ffprobe.exe; do
+    if LC_ALL=C grep -qa -e "$HOME" -e "$SRC_DIR" "$BIN_DIR/$b"; then
+        echo "错误：$b 里含有本机路径" >&2; exit 1
+    fi
+done
 echo "==> 完成：$BIN_DIR"
 ls -la "$BIN_DIR"
