@@ -6,6 +6,7 @@ enum Prefs {
     static let downloadPathKey = "downloadPath"
     static let qualityModeKey = "qualityMode"
     static let saveFullDescTxtKey = "saveFullDescTxt"
+    static let playSuccessSoundKey = "playSuccessSound"
 
     static var defaultDirectory: URL {
         let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
@@ -28,6 +29,11 @@ enum Prefs {
 
     static var saveFullDescTxt: Bool {
         UserDefaults.standard.object(forKey: saveFullDescTxtKey) as? Bool ?? true
+    }
+
+    /// 下载成功时播放提示音（默认打开）
+    static var playSuccessSound: Bool {
+        UserDefaults.standard.object(forKey: playSuccessSoundKey) as? Bool ?? true
     }
 
     static func displayPath(_ url: URL) -> String {
@@ -91,6 +97,7 @@ struct DownloadLocationRow: View {
 struct SettingsView: View {
     @AppStorage(Prefs.qualityModeKey) private var qualityMode: QualityMode = .highest
     @AppStorage(Prefs.saveFullDescTxtKey) private var saveFullDescTxt = true
+    @AppStorage(Prefs.playSuccessSoundKey) private var playSuccessSound = true
 
     var body: some View {
         Form {
@@ -114,6 +121,9 @@ struct SettingsView: View {
                 Text("描述太长、文件名放不下时，在同一文件夹另存一个同名 .txt，里面是完整描述。")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            Section("提示音") {
+                Toggle("下载成功时播放提示音", isOn: $playSuccessSound)
             }
         }
         .formStyle(.grouped)

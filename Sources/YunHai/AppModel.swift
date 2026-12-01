@@ -252,6 +252,10 @@ final class AppModel: ObservableObject {
         alert.addButton(withTitle: "好")             // 默认按钮（回车）
         alert.addButton(withTitle: "在访达中显示")
         NSApp.requestUserAttention(.informationalRequest)
+        // 和提示框同时响一声系统音效（设置里可关闭）
+        if Prefs.playSuccessSound {
+            if let sound = NSSound(named: "Glass") { sound.play() } else { NSSound.beep() }
+        }
         if alert.runModal() == .alertSecondButtonReturn {
             NSWorkspace.shared.activateFileViewerSelecting(files)
         }
