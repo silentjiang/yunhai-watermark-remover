@@ -114,6 +114,10 @@ public static class LinkParser
         return Uri.TryCreate(s, UriKind.Absolute, out var u) ? Normalize(u) : null;
     }
 
+    /// 和「上一次解析的链接」完全一样（两边都是 FirstUrl 规范化之后的结果），与 Mac 版一致
+    public static bool IsSameAsLast(Uri current, Uri? last) =>
+        last != null && current.AbsoluteUri == last.AbsoluteUri;
+
     static readonly HashSet<string> BilibiliTracking = new(StringComparer.OrdinalIgnoreCase)
     {
         "share_source", "share_medium", "share_plat", "share_session_id", "share_tag", "share_from",

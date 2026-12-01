@@ -23,6 +23,7 @@ public partial class SettingsWindow : Window
         QHighest.IsChecked = Prefs.QualityMode == QualityMode.Highest;
         QH264.IsChecked = Prefs.QualityMode == QualityMode.PreferH264;
         SaveTxt.IsChecked = Prefs.SaveFullDescTxt;
+        PlaySound.IsChecked = Prefs.PlaySuccessSound;
         _syncing = false;
     }
 
@@ -36,5 +37,11 @@ public partial class SettingsWindow : Window
     {
         if (_syncing) return;
         Prefs.SaveFullDescTxt = SaveTxt.IsChecked == true;
+    }
+
+    void PlaySound_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_syncing) return;
+        Prefs.PlaySuccessSound = PlaySound.IsChecked == true;
     }
 }

@@ -51,6 +51,15 @@
                                Text="描述太长、文件名放不下时，在同一文件夹另存一个同名 .txt，里面是完整描述。"/>
                 </StackPanel>
             </Border>
+
+            <TextBlock Text="提示音" Style="{StaticResource Header}"/>
+            <Border Style="{StaticResource Section}">
+                <StackPanel>
+                    <CheckBox x:Name="PlaySound" Content="下载成功时播放提示音" Checked="PlaySound_Changed" Unchecked="PlaySound_Changed"/>
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0"
+                               Text="使用 Windows 系统自带的提示音。"/>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </StackPanel>
 </Window>

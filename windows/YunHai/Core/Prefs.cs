@@ -10,6 +10,7 @@ public static class Prefs
         public string DownloadPath { get; set; } = "";
         public string QualityMode { get; set; } = "highest";
         public bool SaveFullDescTxt { get; set; } = true;
+        public bool PlaySuccessSound { get; set; } = true;
     }
 
     public static readonly string AppDataDir =
@@ -85,6 +86,13 @@ public static class Prefs
     {
         get => D.SaveFullDescTxt;
         set { D.SaveFullDescTxt = value; Save(); }
+    }
+
+    /// 下载成功时播放提示音（默认开）
+    public static bool PlaySuccessSound
+    {
+        get => D.PlaySuccessSound;
+        set { D.PlaySuccessSound = value; Save(); }
     }
 }
 

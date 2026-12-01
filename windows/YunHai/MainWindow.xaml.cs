@@ -25,6 +25,9 @@ public partial class MainWindow : Window
     CancellationTokenSource? _cts;
     bool _syncingQuality;
 
+    /// 上一次解析的链接（规范化后），只在本次运行期间记住，用来提醒「链接和上一次相同」
+    Uri? _lastParsedUrl;
+
     bool IsBusy => _isParsing || _isDownloading;
     VideoCandidate? Selected => _info?.Best(Prefs.QualityMode);
 
@@ -33,6 +36,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Title = "云海去水印 " + VersionText;
         Disclaimer.Text = DisclaimerText;
         SyncQuality();
         Prefs.Changed += () => Dispatcher.InvokeAsync(() => { SyncQuality(); UpdateInfo(); });
@@ -49,6 +53,20 @@ public partial class MainWindow : Window
         };
         SourceInitialized += (_, _) => AddSettingsToSystemMenu();
         UpdateUI();
+    }
+
+    /// 当前版本号，例如 v1.2.0（从程序集的版本信息读取，不写死）
+    static string VersionText
+    {
+        get
+        {
+            var asm = System.Reflection.Assembly.GetExecutingAssembly();
+            var info = (System.Reflection.AssemblyInformationalVersionAttribute?)Attribute.GetCustomAttribute(
+                asm, typeof(System.Reflection.AssemblyInformationalVersionAttribute));
+            var v = info?.InformationalVersion?.Split('+')[0];
+            if (string.IsNullOrEmpty(v)) v = asm.GetName().Version?.ToString(3) ?? "";
+            return v.Length == 0 ? "" : "v" + v;
+        }
     }
 
     void OnLoaded(object sender, RoutedEventArgs e)
@@ -226,6 +244,16 @@ public partial class MainWindow : Window
 
     async void Parse()
     {
+        // 链接和上一次解析的一样：可能这次没有复制成功，先提醒（默认「取消」）
+        var pending = LinkParser.FirstUrl(Input.Text);
+        if (pending != null && LinkParser.IsSameAsLast(pending, _lastParsedUrl))
+        {
+            bool again = ChoiceDialog.Show(this, "链接和上一次相同",
+                "这个链接和你上一次解析的一样，可能这次没有复制成功。确定要再解析一次吗？",
+                primary: "继续解析", secondary: "取消", primaryIsDefault: false);
+            if (!again) return;
+        }
+
         _cts?.Cancel();
         SetError(""); SetStatus("");
         _info = null; _savedFile = null; SetProgress(0);
@@ -238,6 +266,8 @@ public partial class MainWindow : Window
             ShowParseFailed();
             return;
         }
+        // 每次开始解析都记下这个链接（不管成功还是失败）
+        _lastParsedUrl = url;
         // 不是抖音 / TikTok 的链接：用内置 yt-dlp 尝试解析
         var platform = PlatformExt.Detect(url) ?? Platform.Other;
 
@@ -389,6 +419,9 @@ public partial class MainWindow : Window
             SetStatus("下载完成：" + names
                 + (wroteTxt ? "\n（描述过长，文件名已截断，完整描述另存为同名 .txt）"
                    : d.Truncated ? "\n（描述过长，文件名已截断）" : ""));
+            _isDownloading = false;
+            UpdateUI();
+            ShowDownloadSucceeded(d, names, wroteTxt);
         }
         catch (Exception error)
         {
@@ -435,6 +468,22 @@ public partial class MainWindow : Window
         {
             if (_cts == cts) { _isDownloading = false; UpdateUI(); }
         }
+    }
+
+    /// 下载成功：提示音 + 提示框（可「在资源管理器中显示」）
+    void ShowDownloadSucceeded(FileNaming.Destination d, string names, bool wroteTxt)
+    {
+        if (Prefs.PlaySuccessSound)
+        {
+            try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
+        }
+        var folder = Path.GetDirectoryName(d.Stem) ?? "";
+        var msg = "已保存：\n" + names + "\n\n所在文件夹：\n" + folder;
+        if (wroteTxt) msg += "\n\n描述过长，文件名已截断，完整描述另存为：\n" + Path.GetFileName(d.TextPath);
+        else if (d.Truncated) msg += "\n\n描述过长，文件名已截断。";
+        bool reveal = ChoiceDialog.Show(this, "下载成功", msg,
+            primary: "在资源管理器中显示", secondary: "好", primaryIsDefault: false);
+        if (reveal) Reveal_Click(this, new RoutedEventArgs());
     }
 
     /// 截断时另存一份完整描述（每次下载只存一份）
