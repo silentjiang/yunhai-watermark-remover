@@ -21,8 +21,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct YunHaiApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
 
+    /// 主窗口标题：「云海去水印 v1.2.0」，版本号从 Info.plist 读取（没有时只显示名字）
+    static var mainWindowTitle: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        return version.isEmpty ? "云海去水印" : "云海去水印 v\(version)"
+    }
+
     var body: some Scene {
-        WindowGroup("云海去水印") {
+        WindowGroup(Self.mainWindowTitle) {
             ContentView()
         }
         .defaultSize(width: MainWindow.width, height: MainWindow.height)

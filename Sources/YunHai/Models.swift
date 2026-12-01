@@ -103,6 +103,12 @@ enum LinkParser {
         return URL(string: s).map(normalize)
     }
 
+    /// 和「上一次解析的链接」完全一样（两边都是 firstURL 规范化之后的结果）
+    static func isSameAsLast(_ url: URL, last: String?) -> Bool {
+        guard let last, !last.isEmpty else { return false }
+        return url.absoluteString == last
+    }
+
     /// 规范化少数网站的链接，让 yt-dlp 能识别：
     /// B 站国际版 bilibili.com/en/video/BV… → bilibili.com/video/BV…，并去掉 share_source 等分享跟踪参数。
     static func normalize(_ url: URL) -> URL {

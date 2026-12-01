@@ -15,23 +15,50 @@ final class AppModel: ObservableObject {
     @Published var showParseFailedAlert = false
 
     private var task: Task<Void, Never>?
+    /// 上一次开始解析的链接（规范化之后），只存在内存里，关掉 App 就清空
+    private var lastParsedURL: String?
 
     /// 画质设置由 Prefs 统一管理（主界面和设置窗口共用）
     var selected: VideoCandidate? { info?.best(Prefs.qualityMode) }
     var isBusy: Bool { isParsing || isDownloading }
 
     func parse() {
+        guard let url = LinkParser.firstURL(in: inputText) else {
+            resetForParse()
+            showParseFailedAlert = true
+            return
+        }
+        // 和上一次解析的链接完全一样：可能这次没复制成功，先确认（默认按钮是「取消」）
+        if LinkParser.isSameAsLast(url, last: lastParsedURL) && !confirmRepeatParse() {
+            return
+        }
+        startParse(url)
+    }
+
+    private func resetForParse() {
         task?.cancel()
         errorText = ""
         statusText = ""
         info = nil
         savedFile = nil
         progress = 0
+    }
 
-        guard let url = LinkParser.firstURL(in: inputText) else {
-            showParseFailedAlert = true
-            return
-        }
+    /// 「链接和上一次相同」提示框；返回 true 表示继续解析
+    private func confirmRepeatParse() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "链接和上一次相同"
+        alert.informativeText = "这个链接和你上一次解析的一样，可能这次没有复制成功。确定要再解析一次吗？"
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "取消")       // 第一个按钮是默认按钮（回车）
+        alert.addButton(withTitle: "继续解析")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    private func startParse(_ url: URL) {
+        resetForParse()
+        // 每次开始解析都记下这个链接（不管之后成功还是失败）
+        lastParsedURL = url.absoluteString
         // 不是抖音 / TikTok 的链接：用内置 yt-dlp 尝试解析
         let platform = Platform.detect(url) ?? .other
 
@@ -166,6 +193,12 @@ final class AppModel: ObservableObject {
                 self.statusText = "下载完成：\(names)"
                     + (wroteTxt ? "\n（描述过长，文件名已截断，完整描述另存为同名 .txt）"
                        : d.truncated ? "\n（描述过长，文件名已截断）" : "")
+                let files = exts.map { d.url($0) }
+                // 等这次下载任务结束（按钮恢复可用）后再弹框
+                DispatchQueue.main.async { [weak self] in
+                    self?.showDownloadSucceededAlert(files: files, truncated: d.truncated,
+                                                     txt: wroteTxt ? d.textURL : nil)
+                }
             } catch {
                 if let tempDir { try? FileManager.default.removeItem(at: tempDir) }
                 // 删掉没完成的文件；视频已下好就保留
@@ -199,6 +232,28 @@ final class AppModel: ObservableObject {
                     }
                 }
             }
+        }
+    }
+
+    /// 「下载成功」提示框：文件名（每行一个）、所在文件夹、截断/另存 .txt 说明
+    private func showDownloadSucceededAlert(files: [URL], truncated: Bool, txt: URL?) {
+        guard let first = files.first else { return }
+        var text = "已保存：\n" + files.map(\.lastPathComponent).joined(separator: "\n")
+        text += "\n\n所在文件夹：\n" + Prefs.displayPath(first.deletingLastPathComponent())
+        if let txt {
+            text += "\n\n描述过长，文件名已截断，完整描述另存为：\n" + txt.lastPathComponent
+        } else if truncated {
+            text += "\n\n描述过长，文件名已截断。"
+        }
+        let alert = NSAlert()
+        alert.messageText = "下载成功"
+        alert.informativeText = text
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "好")             // 默认按钮（回车）
+        alert.addButton(withTitle: "在访达中显示")
+        NSApp.requestUserAttention(.informationalRequest)
+        if alert.runModal() == .alertSecondButtonReturn {
+            NSWorkspace.shared.activateFileViewerSelecting(files)
         }
     }
 
