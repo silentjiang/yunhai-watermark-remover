@@ -48,6 +48,9 @@ exe 里打包了以下独立程序，第一次用到时释放到 `%LOCALAPPDATA%
 - **ffmpeg / ffprobe**（`ffmpeg\`，旁边附 `COPYING.LGPLv2.1.txt`）：版本 9.1，许可证为 LGPL 2.1（全文见 [../licenses/ffmpeg-LGPL-2.1.txt](../licenses/ffmpeg-LGPL-2.1.txt)）。
   - 源码：https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz（已核对官方 GPG 签名，SHA-256 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`）
   - **没有修改 ffmpeg 源码**；未开启 GPL 和 nonfree 组件；用 mingw-w64 静态编译，只依赖 Windows 系统 DLL；configure 参数见 `scripts/build_ffmpeg_windows.sh`。
+- **yt-dlp 内部打包的第三方组件**（Python 等）：许可证全文见 [../licenses/yt-dlp-THIRD_PARTY_LICENSES.txt](../licenses/yt-dlp-THIRD_PARTY_LICENSES.txt)。
+- **.NET 运行时**（self-contained 打包）：MIT，见 [../licenses/](../licenses/) 里的 dotnet 相关文件。
+- **Microsoft WebView2 SDK**：BSD 风格许可证，见 [../licenses/WebView2-SDK-LICENSE.txt](../licenses/WebView2-SDK-LICENSE.txt)。
 
 ## 免责声明 / Disclaimer
 

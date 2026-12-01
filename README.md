@@ -1,6 +1,6 @@
 # 云海去水印
 
-一个开源、免费的 macOS 小工具：粘贴抖音 / TikTok 的分享文字，解析出视频信息，下载**无水印**的原始视频到本地。其他网站的链接（如 B 站）也会尝试解析下载，但不保证去水印。
+一个开源、免费的 macOS / Windows 小工具：粘贴抖音 / TikTok 的分享文字，解析出视频信息，下载**无水印**的原始视频到本地。其他网站的链接（如 B 站）也会尝试解析下载，但不保证去水印。
 
 > **Windows 版**（Windows 10 / 11，x64 和 ARM64）见 [windows/](windows/README.md)，使用前请看 [Windows 使用说明](windows/Windows使用说明.md)。
 
@@ -76,6 +76,7 @@ open 云海去水印.app
 Mac 版 App 的 `Contents/Resources` 里随附以下独立程序，App 只是以子进程方式调用它们（Windows 版打包在 exe 里，首次使用时释放到 `%LOCALAPPDATA%\云海去水印\`，详见 [windows/README.md](windows/README.md#第三方组件)）：
 
 - **yt-dlp**：许可证为 [Unlicense](https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE)（公有领域）。来源：https://github.com/yt-dlp/yt-dlp
+  - 随附的是 yt-dlp 官方发布的单文件可执行程序（未修改）。这类程序内部打包了 Python 及若干第三方库（例如 Python、OpenSSL、mutagen、certifi 等），它们各有自己的许可证（包括 GPL、LGPL、MPL 等），全文见 yt-dlp 官方提供的 [licenses/yt-dlp-THIRD_PARTY_LICENSES.txt](licenses/yt-dlp-THIRD_PARTY_LICENSES.txt)。这些组件的源码可从各自的原项目获取；按该文件说明，也可以向 yt-dlp 维护者索取。
 - **ffmpeg / ffprobe**：版本 9.1，许可证为 LGPL 2.1（GNU Lesser General Public License v2.1，全文见 [licenses/ffmpeg-LGPL-2.1.txt](licenses/ffmpeg-LGPL-2.1.txt)，App 内为 `Contents/Resources/COPYING.LGPLv2.1`）。
   - 源码：https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
   - 作为独立的命令行程序随附，**没有修改 ffmpeg 源码**；未开启 GPL 和 nonfree 组件，静态链接，只依赖系统库。
@@ -105,6 +106,13 @@ Mac 版 App 的 `Contents/Resources` 里随附以下独立程序，App 只是以
     --enable-filter=aresample,anull,null,copy \
     --enable-decoder=aac,opus,mp3,h264,hevc,vp9,av1
 ```
+
+### Windows 版另外包含
+
+- **.NET 运行时**（.NET 10，以 self-contained 方式打包进 exe）：MIT 许可证，见 [licenses/dotnet-runtime-LICENSE.txt](licenses/dotnet-runtime-LICENSE.txt)、[licenses/dotnet-windowsdesktop-LICENSE.txt](licenses/dotnet-windowsdesktop-LICENSE.txt)，第三方声明见 [licenses/dotnet-runtime-THIRD-PARTY-NOTICES.txt](licenses/dotnet-runtime-THIRD-PARTY-NOTICES.txt)。
+- **Microsoft WebView2 SDK**（NuGet 包 Microsoft.Web.WebView2）：BSD 风格许可证，见 [licenses/WebView2-SDK-LICENSE.txt](licenses/WebView2-SDK-LICENSE.txt)。WebView2 运行时本身不随本程序分发，使用系统已安装的版本。
+
+本项目自己的代码使用 MIT 许可证。上面这些第三方组件各自遵循自己的许可证，不受本项目 MIT 许可证约束。
 
 ## 免责声明 / Disclaimer
 
