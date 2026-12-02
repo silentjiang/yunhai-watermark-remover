@@ -16,6 +16,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # 空的中文本地化目录：让系统菜单（设置…、退出等）显示中文
 mkdir -p "$APP/Contents/Resources/zh-Hans.lproj"
 cp "$BIN" "$APP/Contents/MacOS/YunHai"
+# 去掉调试符号：否则里面带着本机的源码和 .o 文件路径（会暴露用户名和文件夹结构）
+strip -S -x "$APP/Contents/MacOS/YunHai"
 
 echo "==> 生成图标"
 ICON_PNG="icon-1024.png"
@@ -141,6 +143,14 @@ for b in yt-dlp ffmpeg ffprobe; do
 done
 codesign --force -s - "$APP"
 codesign --verify --strict "$APP"
+
+echo "==> 检查 App 里没有本机路径"
+for f in "$APP/Contents/MacOS/YunHai" "$APP/Contents/Resources/ffmpeg" "$APP/Contents/Resources/ffprobe" "$APP/Contents/Resources/yt-dlp"; do
+    if LC_ALL=C grep -qa -e "$HOME" -e "$(pwd)" "$f"; then
+        echo "错误：$f 里含有本机路径" >&2
+        exit 1
+    fi
+done
 
 # 每次都是重新生成的 .app，让访达/程序坞刷新图标缓存
 touch "$APP"
