@@ -21,7 +21,7 @@ cp "$APP/Contents/Resources/licenses/"* "$STAGE/许可证与声明/"
 
 mkdir -p "$OUT_DIR"
 rm -f "$OUT_DIR/$ZIP_NAME"
-# 不加 --keepParent：zip 里直接是 云海去水印.app 和 许可证与声明/
-ditto -c -k --sequesterRsrc "$STAGE" "$OUT_DIR/$ZIP_NAME"
+# 不加 --keepParent：zip 里直接是 云海去水印.app 和 许可证与声明/；--norsrc：不带扩展属性，在 Windows/Linux 上解压不会多出 __MACOSX 文件夹
+ditto -c -k --norsrc "$STAGE" "$OUT_DIR/$ZIP_NAME"
 echo "==> 完成：$OUT_DIR/$ZIP_NAME"
 shasum -a 256 "$OUT_DIR/$ZIP_NAME"

@@ -58,7 +58,7 @@ exe 里打包了以下独立程序，第一次用到时释放到 `%LOCALAPPDATA%
 
 **免责声明**
 
-本软件为开源工具，仅供个人学习与研究使用，不得用于任何商业用途。
+本软件为免费的开源工具，供个人学习与研究使用。
 
 使用者应遵守其所在国家或地区的法律法规，以及所下载内容来源平台的用户协议。下载内容的版权归原作者所有，未经权利人许可，请勿二次传播或用于其他用途。
 
@@ -66,7 +66,7 @@ exe 里打包了以下独立程序，第一次用到时释放到 `%LOCALAPPDATA%
 
 **Disclaimer**
 
-This is open-source software intended solely for personal learning and research. Commercial use is not permitted.
+This is free, open-source software intended for personal learning and research.
 
 Users must comply with the laws and regulations of their own country or region, as well as the terms of service of the platform the content comes from. All downloaded content remains the property of its original creators. Do not redistribute or otherwise use it without the rights holder's permission.
 
