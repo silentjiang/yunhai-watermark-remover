@@ -121,7 +121,8 @@ enum DouyinService {
             let jpeg = all.filter { ["jpeg", "jpg"].contains($0.pathExtension.lowercased()) }
             let video = image["video"] as? [String: Any]
             return AlbumItem(imageURLs: jpeg.isEmpty ? Array(all.prefix(1)) : jpeg,
-                             videoURLs: urls(video?["play_addr"] as? [String: Any]).filter { !isWatermarked($0) })
+                             videoURLs: urls(video?["play_addr"] as? [String: Any]).filter { !isWatermarked($0) },
+                             isLivePhoto: (image["live_photo_type"] as? Int) == 1)
         }
         guard items.contains(where: { !$0.imageURLs.isEmpty }) else {
             throw AppError("没有找到可用的无水印图片地址。")

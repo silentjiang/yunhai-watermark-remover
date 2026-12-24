@@ -45,7 +45,7 @@ enum SelfTest {
         let r = try await AlbumDownloader.downloadAll(info: info, album: album, in: dir) { _, _ in }
         print("保存到：\(r.folder?.lastPathComponent ?? "（单个文件）")")
         printFiles(r.files)
-        print("成功 \(r.files.count)，失败 \(r.failedCount)")
+        print("成功 \(r.files.count)，失败 \(r.failedCount)，实况照片 \(r.livePhotoCount) 组，没做成 \(r.livePhotoFailed) 组")
         if !album.musicURLs.isEmpty {
             let m = try await AlbumDownloader.downloadMusic(info: info, album: album, in: dir)
             print("背景音乐：")

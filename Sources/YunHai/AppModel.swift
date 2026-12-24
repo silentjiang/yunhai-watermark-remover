@@ -164,6 +164,8 @@ final class AppModel: ObservableObject {
         guard let saved = savedFile else { return }
         progress = 1
         statusText = "下载完成：\(saved.lastPathComponent)" + (r.folder == nil ? "" : "（\(r.files.count) 个文件）")
+            + (r.livePhotoCount > 0 ? "\n另做好 \(r.livePhotoCount) 组苹果实况照片，在子文件夹「\(AlbumDownloader.livePhotoFolderName)」里" : "")
+            + (r.livePhotoFailed > 0 ? "\n有 \(r.livePhotoFailed) 组没能做成苹果实况照片（图片和视频已保存）" : "")
             + (r.txt != nil ? "\n（描述过长，名字已截断，完整描述另存为 .txt）" : r.truncated ? "\n（描述过长，名字已截断）" : "")
         // 等这次下载任务结束（按钮恢复可用）后再弹框
         DispatchQueue.main.async { [weak self] in

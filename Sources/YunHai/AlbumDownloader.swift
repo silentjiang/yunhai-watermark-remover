@@ -5,6 +5,8 @@ import AVFoundation
 struct AlbumItem {
     var imageURLs: [URL]
     var videoURLs: [URL]
+    /// 抖音标记的真正实况图（live_photo_type=1）；普通短视频片段为 false
+    var isLivePhoto = false
     var isLive: Bool { !videoURLs.isEmpty }
 }
 
@@ -29,12 +31,16 @@ enum AlbumDownloader {
         /// 多个文件时所在的「描述」文件夹；单张图时为 nil
         var folder: URL?
         var failedCount = 0
+        /// 另外生成的苹果实况照片组数，和没做成的组数
+        var livePhotoCount = 0
+        var livePhotoFailed = 0
         var lastError: DownloadError?
         var cancelled = false
         var truncated = false
         var txt: URL?
     }
 
+    static let livePhotoFolderName = "实况照片（可导入照片）"
     static let maxAttempts = 3
     private static let maxConcurrent = 3
 
@@ -63,8 +69,7 @@ enum AlbumDownloader {
         let digits = max(2, String(album.items.count).count)
         var jobs: [Job] = []
         for (i, item) in album.items.enumerated() {
-            let n = String(i + 1)
-            let name = String(repeating: "0", count: digits - n.count) + n
+            let name = jobName(i, digits: digits)
             jobs.append(Job(name: name, urls: item.imageURLs, isVideo: false))
             if item.isLive { jobs.append(Job(name: name, urls: item.videoURLs, isVideo: true)) }
         }
@@ -110,6 +115,9 @@ enum AlbumDownloader {
         result.cancelled = Task.isCancelled && result.files.count + result.failedCount < total
         result.files.sort { $0.lastPathComponent < $1.lastPathComponent }
 
+        if !result.cancelled { await makeLivePhotos(names: album.items.indices.filter { album.items[$0].isLivePhoto }
+            .map { jobName($0, digits: digits) }, folder: folder, result: &result) }
+
         if result.files.isEmpty {
             // 一个都没下成：删掉刚建的空文件夹（里面有东西时 rmdir 会失败，不会误删）
             rmdir(folder.path)
@@ -118,6 +126,33 @@ enum AlbumDownloader {
             result.txt = writeTxt(info.title, to: folder.appendingPathComponent("完整描述.txt"))
         }
         return result
+    }
+
+    private static func jobName(_ index: Int, digits: Int) -> String {
+        let n = String(index + 1)
+        return String(repeating: "0", count: digits - n.count) + n
+    }
+
+    /// 把图和视频都下载成功的实况项另外做成苹果实况照片；做不成不影响已下载的文件
+    private static func makeLivePhotos(names: [String], folder: URL, result: inout Result) async {
+        let out = folder.appendingPathComponent(livePhotoFolderName, isDirectory: true)
+        for name in names {
+            if Task.isCancelled { break }
+            let own = result.files.filter { $0.deletingPathExtension().lastPathComponent == name }
+            guard let video = own.first(where: { $0.pathExtension == "mp4" }),
+                  let image = own.first(where: { $0.pathExtension != "mp4" }) else { continue }
+            do {
+                try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+                try await LivePhotoMaker.make(image: image, video: video,
+                                              jpg: out.appendingPathComponent("IMG_\(name).JPG"),
+                                              mov: out.appendingPathComponent("IMG_\(name).MOV"))
+                result.livePhotoCount += 1
+            } catch {
+                DownloadErrorText.log("生成实况照片失败：\(error)")
+                result.livePhotoFailed += 1
+            }
+        }
+        if result.livePhotoCount == 0 { rmdir(out.path) }   // 只会删掉空文件夹
     }
 
     /// 只下载背景音乐，按实际格式定扩展名
