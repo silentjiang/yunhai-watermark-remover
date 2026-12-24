@@ -5,7 +5,7 @@ import AppKit
 enum DouyinService {
     /// 从链接中提取视频 ID（必要时跟随短链跳转）
     static func resolveVideoID(from url: URL) async throws -> String {
-        if let id = try idFromURL(url) { return id }
+        if let id = idFromURL(url) { return id }
 
         var req = URLRequest(url: url)
         req.setValue(safariUserAgent, forHTTPHeaderField: "User-Agent")
@@ -23,19 +23,15 @@ enum DouyinService {
             }
         }
         for u in tracker.visited + [finalURL].compactMap({ $0 }) {
-            if let id = try idFromURL(u) { return id }
+            if let id = idFromURL(u) { return id }
         }
-        throw AppError("没能从链接中找到抖音视频 ID，请确认复制的是视频分享链接。")
+        throw AppError("没能从链接中找到抖音作品 ID，请确认复制的是抖音作品的分享链接。")
     }
 
-    /// 返回 nil 表示 URL 里没有 ID；图文时抛错
-    static func idFromURL(_ url: URL) throws -> String? {
+    /// 视频（/video/）和图文（/note/、/slides/）都取出作品 ID；返回 nil 表示 URL 里没有 ID
+    static func idFromURL(_ url: URL) -> String? {
         let s = url.absoluteString
-        if s.range(of: #"/note/\d+"#, options: .regularExpression) != nil
-            || s.range(of: #"/slides/\d+"#, options: .regularExpression) != nil {
-            throw AppError("这是抖音图文作品，暂不支持图文。")
-        }
-        for pattern in [#"/video/(\d+)"#, #"[?&]modal_id=(\d+)"#, #"[?&]aweme_id=(\d+)"#] {
+        for pattern in [#"/(?:video|note|slides)/(\d+)"#, #"[?&]modal_id=(\d+)"#, #"[?&]aweme_id=(\d+)"#] {
             if let re = try? NSRegularExpression(pattern: pattern),
                let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
                let r = Range(m.range(at: 1), in: s) {
@@ -56,8 +52,8 @@ enum DouyinService {
               let detail = root["aweme_detail"] as? [String: Any] else {
             throw AppError("抖音返回的数据无法识别（可能视频已删除或需要登录）。")
         }
-        if let images = detail["images"] as? [Any], !images.isEmpty {
-            throw AppError("这是抖音图文作品，暂不支持图文。")
+        if let images = detail["images"] as? [[String: Any]], !images.isEmpty {
+            return try parseAlbum(detail, images: images, id: id)
         }
         guard let video = detail["video"] as? [String: Any] else {
             throw AppError("抖音数据中没有视频信息。")
@@ -66,16 +62,6 @@ enum DouyinService {
         let title = (detail["desc"] as? String) ?? ""
         let cover = ((video["cover"] as? [String: Any])?["url_list"] as? [String])?.first.flatMap(URL.init(string:))
 
-        func urls(_ addr: [String: Any]?) -> [URL] {
-            let list = (addr?["url_list"] as? [String]) ?? []
-            var result: [URL] = []
-            for s in list {
-                // 先试 https 版本，再试原始地址
-                if s.hasPrefix("http://"), let u = URL(string: "https://" + s.dropFirst(7)) { result.append(u) }
-                if let u = URL(string: s) { result.append(u) }
-            }
-            return result
-        }
         func int(_ v: Any?) -> Int? {
             if let i = v as? Int { return i }
             if let d = v as? Double { return Int(d) }
@@ -113,6 +99,46 @@ enum DouyinService {
         return VideoInfo(platform: .douyin, id: awemeID, title: title, coverURL: cover,
                          pageURL: URL(string: "https://www.douyin.com/video/\(awemeID)")!,
                          candidates: candidates)
+    }
+
+    /// 取 url_list 里的地址
+    private static func urls(_ addr: [String: Any]?) -> [URL] {
+        let list = (addr?["url_list"] as? [String]) ?? []
+        var result: [URL] = []
+        for s in list {
+            // 先试 https 版本，再试原始地址
+            if s.hasPrefix("http://"), let u = URL(string: "https://" + s.dropFirst(7)) { result.append(u) }
+            if let u = URL(string: s) { result.append(u) }
+        }
+        return result
+    }
+
+    /// 图集（照片、实况图）
+    private static func parseAlbum(_ detail: [String: Any], images: [[String: Any]], id: String) throws -> VideoInfo {
+        let items = images.map { image -> AlbumItem in
+            // 注意：只用 url_list，故意不使用 download_url_list（底部带抖音号水印）
+            let all = urls(image).filter { !isWatermarked($0) }
+            let jpeg = all.filter { ["jpeg", "jpg"].contains($0.pathExtension.lowercased()) }
+            let video = image["video"] as? [String: Any]
+            return AlbumItem(imageURLs: jpeg.isEmpty ? Array(all.prefix(1)) : jpeg,
+                             videoURLs: urls(video?["play_addr"] as? [String: Any]).filter { !isWatermarked($0) })
+        }
+        guard items.contains(where: { !$0.imageURLs.isEmpty }) else {
+            throw AppError("没有找到可用的无水印图片地址。")
+        }
+        // 图集作品的 video.play_addr 是背景音乐
+        let music = urls((detail["video"] as? [String: Any])?["play_addr"] as? [String: Any])
+        let awemeID = (detail["aweme_id"] as? String) ?? id
+        return VideoInfo(platform: .douyin, id: awemeID, title: (detail["desc"] as? String) ?? "",
+                         coverURL: items.lazy.compactMap(\.imageURLs.first).first,
+                         pageURL: URL(string: "https://www.douyin.com/note/\(awemeID)")!,
+                         candidates: [], album: ImageAlbum(items: items, musicURLs: music))
+    }
+
+    /// 带水印的图片模板（tplv-dy-water）或视频地址（playwm）
+    static func isWatermarked(_ url: URL) -> Bool {
+        let s = url.absoluteString
+        return s.contains("dy-water") || s.contains("/playwm")
     }
 
     static func download(urls: [URL], to dest: URL,
@@ -157,6 +183,13 @@ final class RedirectTracker: NSObject, URLSessionTaskDelegate {
 @MainActor
 final class DouyinWebFetcher: NSObject, WKScriptMessageHandler, WKNavigationDelegate, NSWindowDelegate {
     private static var active: DouyinWebFetcher?   // 保持强引用
+    /// 命令行测试用：不创建可见窗口、用临时会话，需要验证时直接报错
+    static var headless = false
+
+    /// 这么久还没拿到数据就重新加载一次网页
+    private static let reloadAfter = 30
+    /// 这么久还没拿到数据就显示网页窗口，让用户自己看
+    private static let showAfter = 60
 
     private var webView: WKWebView!
     private var window: NSWindow!
@@ -243,7 +276,7 @@ final class DouyinWebFetcher: NSObject, WKScriptMessageHandler, WKNavigationDele
 
     private func start(videoID: String) {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
+        config.websiteDataStore = Self.headless ? .nonPersistent() : .default()
         config.mediaTypesRequiringUserActionForPlayback = .all
         let ucc = WKUserContentController()
         ucc.addUserScript(WKUserScript(source: Self.hookScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
@@ -266,14 +299,22 @@ final class DouyinWebFetcher: NSObject, WKScriptMessageHandler, WKNavigationDele
         window.alphaValue = 0
         window.ignoresMouseEvents = true
         window.setFrameOrigin(NSPoint(x: -10000, y: -10000))
-        window.orderBack(nil)
+        if !Self.headless { window.orderBack(nil) }
 
         webView.load(URLRequest(url: URL(string: "https://www.douyin.com/video/\(videoID)")!))
 
         verifyTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 20_000_000_000)
-            guard let self, !Task.isCancelled, self.continuation != nil else { return }
-            self.showForVerification()
+            var captchaSeen = 0
+            for second in 1...Self.showAfter {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, !Task.isCancelled, self.continuation != nil else { return }
+                // 连续两次都看到滑块才弹窗，避免页面加载时一闪而过的元素误判
+                captchaSeen = await self.captchaVisible() ? captchaSeen + 1 : 0
+                guard !Task.isCancelled, self.continuation != nil else { return }
+                if captchaSeen >= 2 { break }
+                if second == Self.reloadAfter, captchaSeen == 0 { self.webView.reload() }
+            }
+            self?.showForVerification()
         }
         timeoutTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 300_000_000_000)
@@ -282,7 +323,33 @@ final class DouyinWebFetcher: NSObject, WKScriptMessageHandler, WKNavigationDele
         }
     }
 
+    /// 页面上是否真的显示着滑块验证。
+    /// 抖音平时也会放隐藏的验证组件，所以要求元素可见并且够大。
+    private func captchaVisible() async -> Bool {
+        let js = #"""
+        (function () {
+          if (/验证码/.test(document.title)) return true;
+          var els = document.querySelectorAll('[id*="captcha"], [class*="captcha"], iframe[src*="captcha"], iframe[src*="verifycenter"]');
+          for (var i = 0; i < els.length; i++) {
+            var e = els[i];
+            if (String(e.src || '').indexOf('nocaptcha') !== -1) continue;
+            var r = e.getBoundingClientRect(), s = getComputedStyle(e);
+            if (r.width >= 200 && r.height >= 150 && s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > 0.1) return true;
+          }
+          return false;
+        })()
+        """#
+        guard let webView else { return false }
+        return await withCheckedContinuation { c in
+            webView.evaluateJavaScript(js) { value, _ in c.resume(returning: (value as? Bool) ?? false) }
+        }
+    }
+
     private func showForVerification() {
+        if Self.headless {
+            finish(.failure(AppError("没有拿到抖音数据，可能需要滑块验证。")))
+            return
+        }
         window.alphaValue = 1
         window.ignoresMouseEvents = false
         window.center()

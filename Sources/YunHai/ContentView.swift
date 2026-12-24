@@ -85,18 +85,24 @@ struct ContentView: View {
                             .background(Color.accentColor.opacity(0.15), in: Capsule())
                         Text(info.title.isEmpty ? "（无描述）" : info.title).font(.body).lineLimit(4).textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
-                        if let c = info.best(qualityMode) {
+                        if let album = info.album {
+                            Text(album.summary).font(.callout).foregroundStyle(.secondary)
+                        } else if let c = info.best(qualityMode) {
                             Text("画质：\(c.resolutionText)\(codecText(c))（\(qualityMode.title)）")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
-                        Text("视频 ID：\(info.id)").font(.caption).foregroundStyle(.secondary)
+                        Text("\(info.album == nil ? "视频" : "作品") ID：\(info.id)").font(.caption).foregroundStyle(.secondary)
 
                         // 三个下载按钮：放得下就一行，否则分两行，文字不省略
-                        ViewThatFits(in: .horizontal) {
-                            HStack { videoButton; bothButton; audioButton }
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack { videoButton; bothButton }
-                                audioButton
+                        if let album = info.album {
+                            HStack { albumButton; albumAudioButton(album) }
+                        } else {
+                            ViewThatFits(in: .horizontal) {
+                                HStack { videoButton; bothButton; audioButton }
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack { videoButton; bothButton }
+                                    audioButton
+                                }
                             }
                         }
                         if model.isDownloading || model.savedFile != nil {
@@ -155,7 +161,27 @@ struct ContentView: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .fixedSize()
-        .disabled(model.isDownloading)
+        .disabled(model.isDownloading || model.info?.album != nil)   // 图集没有画质可选
+    }
+
+    private var albumButton: some View {
+        Button {
+            model.downloadAlbum()
+        } label: {
+            Label("下载全部", systemImage: "square.and.arrow.down.on.square")
+        }
+        .fixedSize()
+        .disabled(model.isBusy)
+    }
+
+    private func albumAudioButton(_ album: ImageAlbum) -> some View {
+        Button {
+            model.downloadAlbum(audioOnly: true)
+        } label: {
+            Label("仅下载音频", systemImage: "music.note")
+        }
+        .fixedSize()
+        .disabled(model.isBusy || album.musicURLs.isEmpty)
     }
 
     private var videoButton: some View {

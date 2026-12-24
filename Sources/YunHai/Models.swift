@@ -44,6 +44,8 @@ struct VideoInfo {
     var candidates: [VideoCandidate]
     /// 有单独的 m4a（AAC）音频格式（其他来源「仅下载音频」时直接下载它）
     var hasM4AAudio = false
+    /// 抖音图集；普通视频为 nil（图集没有 candidates）
+    var album: ImageAlbum?
 
     /// 最高画质：宽×高 最大，其次码率最大。
     /// 优先 H.264：只在 H.264 里按同样规则选；找不到 H.264 就退回最高画质。
@@ -65,7 +67,7 @@ struct VideoInfo {
         let t = FileNaming.normalize(title)
         if !t.isEmpty { return t }
         switch platform {
-        case .douyin: return "抖音视频"
+        case .douyin: return album == nil ? "抖音视频" : "抖音图集"
         case .tiktok: return "TikTok视频"
         case .other: return "视频"
         }
@@ -209,9 +211,10 @@ enum FileNaming {
 
     /// 返回不会覆盖已有文件的名字主体；同名时加 " (2)"、" (3)"。
     /// 传入多个扩展名时（例如视频+音频），这些文件共用同一个名字主体和同一个 " (n)"，保持配对。
-    static func uniqueDestination(baseName: String, exts: [String]) throws -> Destination {
+    /// dir 为 nil 时用设置里的下载文件夹。
+    static func uniqueDestination(baseName: String, exts: [String], in dir: URL? = nil) throws -> Destination {
         precondition(!exts.isEmpty)
-        let dir = try outputDirectory()
+        let dir = try dir ?? outputDirectory()
         let (base, truncated) = truncateUTF8(baseName, maxBytes: maxBaseBytes)
         let safeBase = base.isEmpty ? "video" : base
         // 截断时还会写同名 .txt，也要避开
@@ -226,6 +229,25 @@ enum FileNaming {
             n += 1
         }
         return Destination(stem: dir.appendingPathComponent(name), primaryExt: exts[0], truncated: truncated)
+    }
+
+    /// 在下载文件夹里新建一个「描述」文件夹（图集用）；同名时加 " (2)"、" (3)"
+    static func createUniqueFolder(baseName: String, in dir: URL? = nil) throws -> (url: URL, truncated: Bool) {
+        let dir = try dir ?? outputDirectory()
+        let (base, truncated) = truncateUTF8(baseName, maxBytes: maxBaseBytes)
+        let safeBase = base.isEmpty ? "图集" : base
+        var url = dir.appendingPathComponent(safeBase, isDirectory: true)
+        var n = 2
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = dir.appendingPathComponent("\(safeBase) (\(n))", isDirectory: true)
+            n += 1
+        }
+        do {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        } catch {
+            throw DownloadError.fromSystemError(error)
+        }
+        return (url, truncated)
     }
 }
 

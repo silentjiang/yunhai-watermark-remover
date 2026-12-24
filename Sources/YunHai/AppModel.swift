@@ -106,6 +106,72 @@ final class AppModel: ObservableObject {
         case both       // 音视频同时下载（只联网下载一次视频，再从中导出音频）
     }
 
+    /// 图集：下载全部图片和实况视频，或只下载背景音乐
+    func downloadAlbum(audioOnly: Bool = false) {
+        guard let info, let album = info.album else { return }
+        task?.cancel()
+        errorText = ""
+        savedFile = nil
+        progress = 0
+        isDownloading = true
+        statusText = audioOnly ? "正在下载背景音乐…" : "正在下载 0/\(album.fileCount)…"
+
+        task = Task { [weak self] in
+            guard let self else { return }
+            defer { self.isDownloading = false }
+            do {
+                let r: AlbumDownloader.Result
+                if audioOnly {
+                    r = try await AlbumDownloader.downloadMusic(info: info, album: album)
+                } else {
+                    weak let model = self
+                    r = try await AlbumDownloader.downloadAll(info: info, album: album) { done, total in
+                        Task { @MainActor in
+                            guard let model, model.isDownloading else { return }
+                            model.progress = max(model.progress, Double(done) / Double(total))
+                            model.statusText = "正在下载 \(Int((model.progress * Double(total)).rounded()))/\(total)…"
+                        }
+                    }
+                }
+                self.finishAlbum(r)
+            } catch is CancellationError {
+                self.statusText = "已取消"
+            } catch {
+                self.statusText = ""
+                if error is AppError {
+                    self.errorText = error.localizedDescription
+                } else {
+                    self.errorText = (audioOnly ? "音频下载失败：" : "下载失败：") + DownloadError.fromSystemError(error).reason
+                }
+            }
+        }
+    }
+
+    private func finishAlbum(_ r: AlbumDownloader.Result) {
+        savedFile = r.folder ?? r.files.first
+        let place = r.folder.map { "文件夹「\($0.lastPathComponent)」" } ?? ""
+        if r.cancelled {
+            statusText = r.files.isEmpty ? "已取消" : "已取消（已下载的 \(r.files.count) 个文件保留在\(place)）"
+            return
+        }
+        if r.failedCount > 0 {
+            statusText = ""
+            let reason = r.lastError?.reason ?? DownloadErrorText.other
+            errorText = r.files.isEmpty ? "下载失败：\(reason)"
+                : "有 \(r.failedCount) 个文件下载失败（\(reason)）。\n已成功的 \(r.files.count) 个文件保存在\(place)。"
+            return
+        }
+        guard let saved = savedFile else { return }
+        progress = 1
+        statusText = "下载完成：\(saved.lastPathComponent)" + (r.folder == nil ? "" : "（\(r.files.count) 个文件）")
+            + (r.txt != nil ? "\n（描述过长，名字已截断，完整描述另存为 .txt）" : r.truncated ? "\n（描述过长，名字已截断）" : "")
+        // 等这次下载任务结束（按钮恢复可用）后再弹框
+        DispatchQueue.main.async { [weak self] in
+            self?.showDownloadSucceededAlert(files: [saved], truncated: r.truncated, txt: r.txt,
+                                             folderCount: r.folder == nil ? nil : r.files.count)
+        }
+    }
+
     func download(_ mode: Mode = .video) {
         guard let info, let cand = selected else { return }
         task?.cancel()
@@ -236,9 +302,11 @@ final class AppModel: ObservableObject {
     }
 
     /// 「下载成功」提示框：文件名（每行一个）、所在文件夹、截断/另存 .txt 说明
-    private func showDownloadSucceededAlert(files: [URL], truncated: Bool, txt: URL?) {
+    /// folderCount 不为 nil 时，files 是一个文件夹，里面有 folderCount 个文件
+    private func showDownloadSucceededAlert(files: [URL], truncated: Bool, txt: URL?, folderCount: Int? = nil) {
         guard let first = files.first else { return }
         var text = "已保存：\n" + files.map(\.lastPathComponent).joined(separator: "\n")
+        if let folderCount { text += "\n（文件夹，共 \(folderCount) 个文件）" }
         text += "\n\n所在文件夹：\n" + Prefs.displayPath(first.deletingLastPathComponent())
         if let txt {
             text += "\n\n描述过长，文件名已截断，完整描述另存为：\n" + txt.lastPathComponent

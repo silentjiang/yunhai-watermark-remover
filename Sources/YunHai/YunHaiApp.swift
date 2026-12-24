@@ -18,6 +18,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
+enum Main {
+    @MainActor static func main() {
+        if let t = SelfTest.arguments() { SelfTest.run(link: t.link, out: t.out) }
+        YunHaiApp.main()
+    }
+}
+
 struct YunHaiApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
 

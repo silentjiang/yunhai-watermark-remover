@@ -1,0 +1,63 @@
+import AppKit
+
+/// 命令行测试入口：YunHai --selftest <链接> <输出文件夹>
+/// 不显示任何窗口，用临时网页会话；目前只下载抖音图集，视频作品只解析不下载。
+enum SelfTest {
+    static func arguments() -> (link: String, out: String)? {
+        let a = CommandLine.arguments
+        guard let i = a.firstIndex(of: "--selftest"), a.count > i + 2 else { return nil }
+        return (a[i + 1], a[i + 2])
+    }
+
+    @MainActor static func run(link: String, out: String) -> Never {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        DouyinWebFetcher.headless = true
+        Task { @MainActor in
+            do {
+                try await test(link: link, dir: URL(fileURLWithPath: out, isDirectory: true))
+                exit(0)
+            } catch {
+                print("失败：\(error.localizedDescription)")
+                exit(1)
+            }
+        }
+        app.run()
+        exit(0)
+    }
+
+    @MainActor private static func test(link: String, dir: URL) async throws {
+        let start = Date()
+        guard let url = LinkParser.firstURL(in: link), Platform.detect(url) == .douyin else {
+            throw AppError("不是抖音链接")
+        }
+        let info = try await DouyinService.fetchInfo(url: url) {}
+        print("ID \(info.id)，解析用时 \(Int(Date().timeIntervalSince(start))) 秒")
+        print("描述：\(info.title)")
+        guard let album = info.album else {
+            print("普通视频，\(info.candidates.count) 个画质（不下载）")
+            return
+        }
+        print("\(album.summary)，背景音乐：\(album.musicURLs.isEmpty ? "无" : "有")")
+        let used = album.items.flatMap { $0.imageURLs + $0.videoURLs }
+        print("用到的地址里带水印的：\(used.filter(DouyinService.isWatermarked).count) 个（共 \(used.count) 个）")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let r = try await AlbumDownloader.downloadAll(info: info, album: album, in: dir) { _, _ in }
+        print("保存到：\(r.folder?.lastPathComponent ?? "（单个文件）")")
+        printFiles(r.files)
+        print("成功 \(r.files.count)，失败 \(r.failedCount)")
+        if !album.musicURLs.isEmpty {
+            let m = try await AlbumDownloader.downloadMusic(info: info, album: album, in: dir)
+            print("背景音乐：")
+            printFiles(m.files)
+        }
+        if r.failedCount > 0 { throw AppError("有 \(r.failedCount) 个文件下载失败") }
+    }
+
+    private static func printFiles(_ files: [URL]) {
+        for f in files {
+            let size = (try? FileManager.default.attributesOfItem(atPath: f.path)[.size] as? Int) ?? 0
+            print("  \(f.lastPathComponent)\t\(size)")
+        }
+    }
+}
