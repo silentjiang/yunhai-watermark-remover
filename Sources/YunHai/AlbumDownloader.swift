@@ -7,7 +7,7 @@ struct AlbumItem {
     var videoURLs: [URL]
     /// 抖音标记的真正实况图（live_photo_type=1）；普通短视频片段为 false
     var isLivePhoto = false
-    var isLive: Bool { !videoURLs.isEmpty }
+    var hasVideo: Bool { !videoURLs.isEmpty }
 }
 
 struct ImageAlbum {
@@ -15,11 +15,17 @@ struct ImageAlbum {
     /// 作品背景音乐；没有时为空
     var musicURLs: [URL]
 
-    var liveCount: Int { items.filter(\.isLive).count }
-    /// 要下载的文件总数（图片 + 实况视频）
-    var fileCount: Int { items.count + liveCount }
+    /// 真正的实况图
+    var liveCount: Int { items.filter { $0.hasVideo && $0.isLivePhoto }.count }
+    /// 普通短视频片段
+    var clipCount: Int { items.filter { $0.hasVideo && !$0.isLivePhoto }.count }
+    /// 要下载的文件总数（图片 + 实况视频 + 短视频）
+    var fileCount: Int { items.count + liveCount + clipCount }
     var summary: String {
-        "图集 \(items.count) 张" + (liveCount > 0 ? "（含实况 \(liveCount) 段）" : "")
+        var parts: [String] = []
+        if liveCount > 0 { parts.append("实况 \(liveCount) 段") }
+        if clipCount > 0 { parts.append("短视频 \(clipCount) 段") }
+        return "图集 \(items.count) 张" + (parts.isEmpty ? "" : "（含\(parts.joined(separator: "、"))）")
     }
 }
 
@@ -71,7 +77,7 @@ enum AlbumDownloader {
         for (i, item) in album.items.enumerated() {
             let name = jobName(i, digits: digits)
             jobs.append(Job(name: name, urls: item.imageURLs, isVideo: false))
-            if item.isLive { jobs.append(Job(name: name, urls: item.videoURLs, isVideo: true)) }
+            if item.hasVideo { jobs.append(Job(name: name, urls: item.videoURLs, isVideo: true)) }
         }
 
         let (folder, truncated) = try FileNaming.createUniqueFolder(baseName: info.fileBaseName, in: dir)
