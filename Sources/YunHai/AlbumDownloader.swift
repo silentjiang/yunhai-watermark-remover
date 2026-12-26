@@ -2,7 +2,7 @@ import Foundation
 import AVFoundation
 
 /// 抖音图集里的一项：一张图，实况图（或短视频片段）另带一段视频
-struct AlbumItem {
+struct AlbumItem: Sendable {
     var imageURLs: [URL]
     var videoURLs: [URL]
     /// 抖音标记的真正实况图（live_photo_type=1）；普通短视频片段为 false
@@ -53,10 +53,14 @@ enum AlbumDownloader {
         var files: [URL] = []
         /// 之前已经下载过、这次跳过的文件
         var existing: [URL] = []
-        /// 多个文件时所在的「描述」文件夹；单张图时为 nil
+        /// 多个文件时所在的「描述」文件夹；单张图、或文件夹里没有这次的文件时为 nil
         var folder: URL?
         var failedCount = 0
-        /// 存成苹果实况照片（NN.jpg + NN.mov）的组数，和没做成、只存了普通图片和 mp4 的组数
+        /// 直接存进「照片」的实况张数；没存进去、改放文件夹的张数；是否因为没有权限
+        var photosSaved = 0
+        var photosFailed = 0
+        var photosDenied = false
+        /// 文件夹里存成苹果实况照片（NN.jpg + NN.mov）的组数，和没做成、只存了普通图片和 mp4 的组数
         var livePhotoCount = 0
         var livePhotoFailed = 0
         var lastError: DownloadError?
@@ -69,7 +73,7 @@ enum AlbumDownloader {
     private static let maxConcurrent = 3
 
     /// 要下载的一份内容：一张图、一段视频，或一组实况（图 + 视频，配对后一起存）
-    private struct Job {
+    private struct Job: Sendable {
         enum Kind { case image, video, live }
         var kind: Kind
         var name: String        // 不带扩展名，例如 "01"
@@ -77,16 +81,21 @@ enum AlbumDownloader {
         var fileCount: Int { kind == .live ? 2 : 1 }
     }
 
-    private struct Outcome {
-        var files: [URL] = []
+    /// 一份内容下载（并配对）好以后在临时目录里的文件，还没放到最终位置
+    private struct Outcome: Sendable {
+        var job: Job
+        var staged: [(url: URL, ext: String)] = []
         var errors: [Error] = []
         var livePaired: Bool?   // 实况项：是否做成了苹果实况照片
     }
 
     /// only：只下载这些项（从 0 开始的序号），nil 表示全部；文件名始终用原来的编号。
     /// 同一作品再次下载时放进同一个文件夹，已有的同编号文件跳过、不覆盖。
+    /// livePhotos 不为 nil 时，实况照片直接存进去、不留在文件夹；存不进去的才放进文件夹。
+    /// 作品文件夹等真有文件要放时才建。
     /// dir 为 nil 时用设置里的下载文件夹。progress：(已完成文件数, 需要下载的总数)
     static func downloadAll(info: VideoInfo, album: ImageAlbum, only: Set<Int>? = nil, in dir: URL? = nil,
+                            livePhotos: LivePhotoStore? = nil,
                             progress: @escaping @Sendable (Int, Int) -> Void) async throws -> Result {
         let temp = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: temp) }
@@ -102,7 +111,8 @@ enum AlbumDownloader {
         }
 
         let digits = max(2, String(album.items.count).count)
-        let (folder, truncated, isNew) = try FileNaming.workFolder(baseName: info.fileBaseName, workID: info.id, in: dir)
+        let (folder, truncated, existed) = try FileNaming.locateWorkFolder(baseName: info.fileBaseName, workID: info.id, in: dir)
+        var folderReady = existed
         var result = Result(folder: folder, truncated: truncated)
         var jobs: [Job] = []
         for (i, item) in album.items.enumerated() where only?.contains(i) ?? true {
@@ -115,43 +125,117 @@ enum AlbumDownloader {
                 if item.hasVideo { own.append(Job(kind: .video, name: name, item: item)) }
             }
             for job in own {
-                if let old = existingFiles(job, in: folder) { result.existing += old } else { jobs.append(job) }
+                // 要存入「照片」的实况不看文件夹里有没有
+                if !(job.kind == .live && livePhotos != nil), let old = existingFiles(job, in: folder) {
+                    result.existing += old
+                } else {
+                    jobs.append(job)
+                }
             }
         }
         let total = jobs.reduce(0) { $0 + $1.fileCount }
+        // 肯定有文件要放进文件夹时先建好，建不了就不用下载了
+        if !folderReady, jobs.contains(where: { $0.kind != .live || livePhotos == nil }) {
+            try FileNaming.createWorkFolder(folder, workID: info.id)
+            folderReady = true
+        }
+
+        // 要存入「照片」的实况先放在单独的临时目录，不管结果如何最后都清掉
+        var liveTemp = temp
+        if livePhotos != nil {
+            liveTemp = FileManager.default.temporaryDirectory
+                .appendingPathComponent("云海去水印-live", isDirectory: true)
+                .appendingPathComponent(info.id.filter { $0.isLetter || $0.isNumber }, isDirectory: true)
+            try? FileManager.default.removeItem(at: liveTemp)
+            do {
+                try FileManager.default.createDirectory(at: liveTemp, withIntermediateDirectories: true)
+            } catch {
+                throw DownloadError.fromSystemError(error)
+            }
+        }
+        defer {
+            try? FileManager.default.removeItem(at: liveTemp)
+            if livePhotos != nil { rmdir(liveTemp.deletingLastPathComponent().path) }   // 只在空的时候删得掉
+        }
+
+        var done = 0
+        func fail(_ error: Error) {
+            if error is CancellationError { return }
+            result.failedCount += 1
+            result.lastError = DownloadError.fromSystemError(error)
+        }
+        /// 把下好的一份内容放到最终位置：实况先试「照片」，其余和存不进去的放进作品文件夹
+        func place(_ r: Outcome) async {
+            r.errors.forEach(fail)
+            guard !r.staged.isEmpty else { return }
+            if let livePhotos, r.livePaired == true {
+                switch await livePhotos.save(jpg: r.staged[0].url, mov: r.staged[1].url) {
+                case .saved:
+                    result.photosSaved += 1
+                    done += r.staged.count
+                    return
+                case .denied:
+                    result.photosDenied = true
+                case .failed(let error):
+                    DownloadErrorText.log("存入「照片」失败：\(error)")
+                    result.photosFailed += 1
+                }
+            }
+            // 文件夹里已经有完整的一组实况：留着原来的，不替换
+            if r.job.kind == .live, let old = existingFiles(r.job, in: folder) {
+                result.existing += old
+                done += r.staged.count
+                return
+            }
+            do {
+                if !folderReady {
+                    try FileNaming.createWorkFolder(folder, workID: info.id)
+                    folderReady = true
+                }
+                for file in r.staged {
+                    let dest = folder.appendingPathComponent("\(r.job.name).\(file.ext)")
+                    // 有同名的旧文件（实况只剩一半时）就移到废纸篓，换成新的
+                    if FileManager.default.fileExists(atPath: dest.path) {
+                        try FileManager.default.trashItem(at: dest, resultingItemURL: nil)
+                    }
+                    try move(file.url, to: dest)
+                    result.files.append(dest)
+                    done += 1
+                }
+                if let paired = r.livePaired {
+                    if paired { result.livePhotoCount += 1 } else { result.livePhotoFailed += 1 }
+                }
+            } catch {
+                fail(error)
+            }
+        }
 
         await withTaskGroup(of: Outcome.self) { group in
             var next = 0
             func addNext() {
                 guard next < jobs.count, !Task.isCancelled else { return }
                 let job = jobs[next]
-                let tmp = temp.appendingPathComponent("\(next)")
+                let tmp = job.kind == .live ? liveTemp.appendingPathComponent(job.name) : temp.appendingPathComponent("\(next)")
                 next += 1
-                group.addTask { await run(job, temp: tmp, folder: folder) }
+                group.addTask { await run(job, temp: tmp) }
             }
             for _ in 0..<maxConcurrent { addNext() }
             for await r in group {
-                if !r.files.isEmpty {
-                    result.files += r.files
-                    progress(result.files.count, total)
-                }
-                for error in r.errors where !(error is CancellationError) {
-                    result.failedCount += 1
-                    result.lastError = DownloadError.fromSystemError(error)
-                }
-                if let paired = r.livePaired {
-                    if paired { result.livePhotoCount += 1 } else { result.livePhotoFailed += 1 }
-                }
+                let before = done
+                await place(r)
+                if done > before { progress(done, total) }
                 addNext()
             }
         }
-        result.cancelled = Task.isCancelled && result.files.count + result.failedCount < total
+        result.cancelled = Task.isCancelled && done + result.failedCount < total
         result.files.sort { $0.lastPathComponent < $1.lastPathComponent }
 
-        if result.files.isEmpty && isNew {
+        if result.files.isEmpty && !existed && folderReady {
             // 一个都没下成：删掉刚建的空文件夹（里面有东西时 rmdir 会失败，不会误删）
             rmdir(folder.path)
-            result.folder = nil
+        }
+        if result.files.isEmpty && result.existing.isEmpty {
+            result.folder = nil   // 这次没有文件在文件夹里
         } else if truncated {
             let txt = folder.appendingPathComponent("完整描述.txt")
             if !FileManager.default.fileExists(atPath: txt.path) { result.txt = writeTxt(info.title, to: txt) }
@@ -181,17 +265,9 @@ enum AlbumDownloader {
         return String(repeating: "0", count: digits - n.count) + n
     }
 
-    private static func run(_ job: Job, temp: URL, folder: URL) async -> Outcome {
-        var out = Outcome()
-        /// 文件夹里有同名的旧文件（实况只剩一半时）就移到废纸篓，换成新的
-        func save(_ file: URL, _ ext: String) throws {
-            let dest = folder.appendingPathComponent("\(job.name).\(ext)")
-            if FileManager.default.fileExists(atPath: dest.path) {
-                try FileManager.default.trashItem(at: dest, resultingItemURL: nil)
-            }
-            try move(file, to: dest)
-            out.files.append(dest)
-        }
+    /// 下载一份内容到临时目录；实况另外配成一对
+    private static func run(_ job: Job, temp: URL) async -> Outcome {
+        var out = Outcome(job: job)
         func download(_ urls: [URL], _ suffix: String) async -> URL? {
             do {
                 return try await fetch(urls, to: temp.appendingPathExtension(suffix))
@@ -204,27 +280,20 @@ enum AlbumDownloader {
         let video = job.kind == .image ? nil : await download(job.item.videoURLs, "mp4")
         if Task.isCancelled && job.kind == .live && (image == nil || video == nil) { return out }
 
-        do {
-            if job.kind == .live, let image, let video {
-                let jpg = temp.appendingPathExtension("jpg"), mov = temp.appendingPathExtension("mov")
-                do {
-                    try await LivePhotoMaker.make(image: image, video: video, jpg: jpg, mov: mov)
-                    out.livePaired = true
-                } catch {
-                    DownloadErrorText.log("生成实况照片失败：\(error)")
-                    out.livePaired = false   // 退回存普通图片和 mp4
-                }
-                if out.livePaired == true {
-                    try save(jpg, "jpg")
-                    try save(mov, "mov")
-                    return out
-                }
+        if job.kind == .live, let image, let video {
+            let jpg = temp.appendingPathExtension("jpg"), mov = temp.appendingPathExtension("mov")
+            do {
+                try await LivePhotoMaker.make(image: image, video: video, jpg: jpg, mov: mov)
+                out.livePaired = true
+                out.staged = [(jpg, "jpg"), (mov, "mov")]
+                return out
+            } catch {
+                DownloadErrorText.log("生成实况照片失败：\(error)")
+                out.livePaired = false   // 退回存普通图片和 mp4
             }
-            if let image { try save(image, imageExt(image)) }
-            if let video { try save(video, "mp4") }
-        } catch {
-            out.errors.append(error)
         }
+        if let image { out.staged.append((image, imageExt(image))) }
+        if let video { out.staged.append((video, "mp4")) }
         return out
     }
 

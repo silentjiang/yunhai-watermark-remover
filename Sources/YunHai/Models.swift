@@ -234,20 +234,25 @@ enum FileNaming {
     /// 作品文件夹上的隐藏标记（扩展属性），记着作品 ID
     private static let workIDAttribute = "io.github.yunhai.work-id"
 
-    /// 图集的「描述」文件夹。同一作品（按隐藏标记里的作品 ID 判断）下载过就用回原来的文件夹；
+    /// 图集的「描述」文件夹（只找位置，不创建）。同一作品（按隐藏标记里的作品 ID 判断）下载过就用回原来的文件夹；
     /// 同名但不是这个作品、或没有标记的文件夹不动它，改用 " (2)"、" (3)"，避免两个作品的 01.jpg 混在一起。
-    static func workFolder(baseName: String, workID: String, in dir: URL? = nil) throws
-        -> (url: URL, truncated: Bool, isNew: Bool) {
+    static func locateWorkFolder(baseName: String, workID: String, in dir: URL? = nil) throws
+        -> (url: URL, truncated: Bool, exists: Bool) {
         let dir = try dir ?? outputDirectory()
         let (base, truncated) = truncateUTF8(baseName, maxBytes: maxBaseBytes)
         let safeBase = base.isEmpty ? "图集" : base
         var url = dir.appendingPathComponent(safeBase, isDirectory: true)
         var n = 2
         while FileManager.default.fileExists(atPath: url.path) {
-            if readWorkID(url) == workID { return (url, truncated, false) }
+            if readWorkID(url) == workID { return (url, truncated, true) }
             url = dir.appendingPathComponent("\(safeBase) (\(n))", isDirectory: true)
             n += 1
         }
+        return (url, truncated, false)
+    }
+
+    /// 新建作品文件夹，并写上作品 ID 标记
+    static func createWorkFolder(_ url: URL, workID: String) throws {
         do {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
         } catch {
@@ -258,7 +263,6 @@ enum FileNaming {
         if setxattr(url.path, workIDAttribute, id, id.count, 0, 0) != 0 {
             DownloadErrorText.log("写入作品标记失败：errno \(errno)")
         }
-        return (url, truncated, true)
     }
 
     private static func readWorkID(_ folder: URL) -> String? {

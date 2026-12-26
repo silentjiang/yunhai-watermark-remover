@@ -11,6 +11,8 @@ final class AppModel: ObservableObject {
     @Published var statusText = ""
     @Published var errorText = ""
     @Published var savedFile: URL?
+    /// 最近一次下载直接存进「照片」的实况张数
+    @Published var photosSaved = 0
     /// 「解析失败」提示框（没找到链接，或其他来源解析失败时弹出）
     @Published var showParseFailedAlert = false
 
@@ -47,6 +49,7 @@ final class AppModel: ObservableObject {
         statusText = ""
         info = nil
         savedFile = nil
+        photosSaved = 0
         progress = 0
     }
 
@@ -120,12 +123,17 @@ final class AppModel: ObservableObject {
         })
     }
 
-    /// 图集：下载图片和实况视频（only 为 nil 时全部，否则只下载这些序号），或只下载背景音乐
-    func downloadAlbum(audioOnly: Bool = false, only: Set<Int>? = nil) {
-        guard let info, let album = info.album else { return }
+    /// 图集：下载图片和实况视频（only 为 nil 时全部，否则只下载这些序号），或只下载背景音乐。
+    /// 有实况照片时先弹框说明；返回 false 表示没有开始下载
+    @discardableResult
+    func downloadAlbum(audioOnly: Bool = false, only: Set<Int>? = nil) -> Bool {
+        guard let info, let album = info.album else { return false }
+        if !audioOnly && !confirmLivePhotos(album, only: only) { return false }
+        let store: LivePhotoStore? = Prefs.saveLiveToPhotos ? PhotosSaver() : nil
         task?.cancel()
         errorText = ""
         savedFile = nil
+        photosSaved = 0
         progress = 0
         isDownloading = true
         statusText = audioOnly ? "正在下载背景音乐…" : "正在下载 0/\(album.fileCount(only: only))…"
@@ -139,7 +147,8 @@ final class AppModel: ObservableObject {
                     r = try await AlbumDownloader.downloadMusic(info: info, album: album)
                 } else {
                     weak let model = self
-                    r = try await AlbumDownloader.downloadAll(info: info, album: album, only: only) { done, total in
+                    r = try await AlbumDownloader.downloadAll(info: info, album: album, only: only,
+                                                              livePhotos: store) { done, total in
                         Task { @MainActor in
                             guard let model, model.isDownloading else { return }
                             model.progress = max(model.progress, Double(done) / Double(total))
@@ -159,37 +168,70 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+        return true
     }
 
     private func finishAlbum(_ r: AlbumDownloader.Result) {
         savedFile = r.folder ?? r.files.first
+        photosSaved = r.photosSaved
         let place = r.folder.map { "文件夹「\($0.lastPathComponent)」" } ?? ""
+        // 已经存好的内容，用在取消和部分失败的说明里
+        let kept = ([r.photosSaved > 0 ? "\(r.photosSaved) 张实况照片已存入「照片」" : nil,
+                     r.files.isEmpty ? nil : "\(r.files.count) 个文件保存在\(place)"] as [String?])
+            .compactMap { $0 }.joined(separator: "，")
+        let notes = AlbumMessages.notes(r)
         if r.cancelled {
-            statusText = r.files.isEmpty ? "已取消" : "已取消（已下载的 \(r.files.count) 个文件保留在\(place)）"
+            statusText = (kept.isEmpty ? "已取消" : "已取消（已下载的：\(kept)）")
+                + notes.map { "\n" + $0 }.joined()
             return
         }
         if r.failedCount > 0 {
             statusText = ""
             let reason = r.lastError?.reason ?? DownloadErrorText.other
-            errorText = r.files.isEmpty ? "下载失败：\(reason)"
-                : "有 \(r.failedCount) 个文件下载失败（\(reason)）。\n已成功的 \(r.files.count) 个文件保存在\(place)。"
+            errorText = kept.isEmpty ? "下载失败：\(reason)"
+                : "有 \(r.failedCount) 个文件下载失败（\(reason)）。\n已成功的：\(kept)。"
+            errorText += notes.map { "\n" + $0 }.joined()
             return
         }
-        guard let saved = savedFile else { return }
+        guard savedFile != nil || r.photosSaved > 0 else { return }
         progress = 1
         let skipped = r.existing.count
+        let photos = AlbumMessages.photosLines(r)
         let count = r.files.isEmpty && skipped > 0 ? "\(skipped) 个文件之前都已下载过，没有重复下载"
             : "\(r.files.count) 个文件" + (skipped > 0 ? "，另有 \(skipped) 个之前已下载过，已跳过" : "")
-        statusText = "下载完成：\(saved.lastPathComponent)" + (r.folder == nil ? "" : "（\(count)）")
-            + (r.livePhotoCount > 0 ? "\n其中 \(r.livePhotoCount) 组是实况照片：把同编号的 .jpg 和 .mov 两个一起选中，拖进「照片」就是一张实况" : "")
-            + (r.livePhotoFailed > 0 ? "\n有 \(r.livePhotoFailed) 组没能做成实况照片，已存成普通的 .jpg 和 .mp4" : "")
-            + (r.txt != nil ? "\n（描述过长，名字已截断，完整描述另存为 .txt）" : r.truncated ? "\n（描述过长，名字已截断）" : "")
-        // 等这次下载任务结束（按钮恢复可用）后再弹框
-        DispatchQueue.main.async { [weak self] in
-            self?.showDownloadSucceededAlert(files: [saved], truncated: r.truncated, txt: r.txt,
-                                             folderNote: r.folder == nil ? nil : count,
-                                             title: r.files.isEmpty ? "之前已经下载过" : "下载成功")
+        var lines = photos
+        if let saved = savedFile {
+            lines.append((photos.isEmpty ? "下载完成：" : "文件夹：") + saved.lastPathComponent + (r.folder == nil ? "" : "（\(count)）"))
         }
+        lines += notes
+        if savedFile != nil, r.truncated {
+            lines.append(r.txt != nil ? "（描述过长，名字已截断，完整描述另存为 .txt）" : "（描述过长，名字已截断）")
+        }
+        statusText = lines.joined(separator: "\n")
+        // 等这次下载任务结束（按钮恢复可用）后再弹框
+        let saved = savedFile
+        DispatchQueue.main.async { [weak self] in
+            self?.showDownloadSucceededAlert(files: saved.map { [$0] } ?? [], truncated: r.truncated, txt: r.txt,
+                                             folderNote: r.folder == nil ? nil : count,
+                                             title: r.files.isEmpty && r.photosSaved == 0 ? "之前已经下载过" : "下载成功",
+                                             photos: photos, notes: notes, photosDenied: r.photosDenied)
+        }
+    }
+
+    /// 要下载的内容里有实况照片时先说明会存到哪里；返回 true 表示继续
+    private func confirmLivePhotos(_ album: ImageAlbum, only: Set<Int>?) -> Bool {
+        let items = album.items.indices.filter { only?.contains($0) ?? true }.map { album.items[$0] }
+        let live = items.filter { $0.hasVideo && $0.isLivePhoto }.count
+        guard live > 0 else { return true }
+        let alert = NSAlert()
+        alert.messageText = "检测到实况照片"
+        alert.informativeText = AlbumMessages.confirm(live: live, others: items.count - live,
+                                                      autoSave: Prefs.saveLiveToPhotos, access: PhotosSaver.access,
+                                                      path: Prefs.displayPath(Prefs.downloadDirectory))
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "继续下载")     // 默认按钮（回车）
+        alert.addButton(withTitle: "取消")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     func download(_ mode: Mode = .video) {
@@ -197,6 +239,7 @@ final class AppModel: ObservableObject {
         task?.cancel()
         errorText = ""
         savedFile = nil
+        photosSaved = 0
         progress = 0
         isDownloading = true
         statusText = mode == .audio ? "正在下载视频（用于提取音频）…" : "正在下载 \(cand.resolutionText)…"
@@ -322,32 +365,50 @@ final class AppModel: ObservableObject {
     }
 
     /// 「下载成功」提示框：文件名（每行一个）、所在文件夹、截断/另存 .txt 说明
-    /// folderNote 不为 nil 时，files 是一个文件夹，folderNote 说明这次存了几个文件
+    /// folderNote 不为 nil 时，files 是一个文件夹，folderNote 说明这次存了几个文件。
+    /// photos：存入「照片」的说明，不为空时多一个「打开「照片」」按钮；files 为空时不显示「在访达中显示」
     private func showDownloadSucceededAlert(files: [URL], truncated: Bool, txt: URL?, folderNote: String? = nil,
-                                            title: String = "下载成功") {
-        guard let first = files.first else { return }
-        var text = "已保存：\n" + files.map(\.lastPathComponent).joined(separator: "\n")
-        if let folderNote { text += "\n（文件夹，\(folderNote)）" }
-        text += "\n\n所在文件夹：\n" + Prefs.displayPath(first.deletingLastPathComponent())
-        if let txt {
-            text += "\n\n描述过长，文件名已截断，完整描述另存为：\n" + txt.lastPathComponent
-        } else if truncated {
-            text += "\n\n描述过长，文件名已截断。"
+                                            title: String = "下载成功", photos: [String] = [],
+                                            notes: [String] = [], photosDenied: Bool = false) {
+        guard !files.isEmpty || !photos.isEmpty else { return }
+        var parts: [String] = []
+        if !photos.isEmpty { parts.append(photos.joined(separator: "\n")) }
+        if let first = files.first {
+            parts.append("已保存：\n" + files.map(\.lastPathComponent).joined(separator: "\n")
+                + (folderNote.map { "\n（文件夹，\($0)）" } ?? ""))
+            parts.append("所在文件夹：\n" + Prefs.displayPath(first.deletingLastPathComponent()))
+            if let txt {
+                parts.append("描述过长，文件名已截断，完整描述另存为：\n" + txt.lastPathComponent)
+            } else if truncated {
+                parts.append("描述过长，文件名已截断。")
+            }
         }
+        parts += notes
         let alert = NSAlert()
         alert.messageText = title
-        alert.informativeText = text
+        alert.informativeText = parts.joined(separator: "\n\n")
         alert.alertStyle = .informational
         alert.addButton(withTitle: "好")             // 默认按钮（回车）
-        alert.addButton(withTitle: "在访达中显示")
+        var actions: [() -> Void] = [{}]
+        if !photos.isEmpty {
+            alert.addButton(withTitle: "打开「照片」")
+            actions.append { PhotosSaver.openPhotos() }
+        }
+        if !files.isEmpty {
+            alert.addButton(withTitle: "在访达中显示")
+            actions.append { NSWorkspace.shared.activateFileViewerSelecting(files) }
+        }
+        if photosDenied {
+            alert.addButton(withTitle: "打开系统设置")
+            actions.append { PhotosSaver.openPrivacySettings() }
+        }
         NSApp.requestUserAttention(.informationalRequest)
         // 和提示框同时响一声系统音效（设置里可关闭）
         if Prefs.playSuccessSound {
             if let sound = NSSound(named: "Glass") { sound.play() } else { NSSound.beep() }
         }
-        if alert.runModal() == .alertSecondButtonReturn {
-            NSWorkspace.shared.activateFileViewerSelecting(files)
-        }
+        let choice = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        if actions.indices.contains(choice) { actions[choice]() }
     }
 
     /// 截断时另存一份完整描述（每次下载只存一份）

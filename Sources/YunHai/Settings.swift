@@ -7,6 +7,7 @@ enum Prefs {
     static let qualityModeKey = "qualityMode"
     static let saveFullDescTxtKey = "saveFullDescTxt"
     static let playSuccessSoundKey = "playSuccessSound"
+    static let saveLiveToPhotosKey = "saveLiveToPhotos"
 
     static var defaultDirectory: URL {
         let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
@@ -34,6 +35,11 @@ enum Prefs {
     /// 下载成功时播放提示音（默认打开）
     static var playSuccessSound: Bool {
         UserDefaults.standard.object(forKey: playSuccessSoundKey) as? Bool ?? true
+    }
+
+    /// 实况图自动存入「照片」（默认打开）
+    static var saveLiveToPhotos: Bool {
+        UserDefaults.standard.object(forKey: saveLiveToPhotosKey) as? Bool ?? true
     }
 
     static func displayPath(_ url: URL) -> String {
@@ -98,6 +104,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.qualityModeKey) private var qualityMode: QualityMode = .highest
     @AppStorage(Prefs.saveFullDescTxtKey) private var saveFullDescTxt = true
     @AppStorage(Prefs.playSuccessSoundKey) private var playSuccessSound = true
+    @AppStorage(Prefs.saveLiveToPhotosKey) private var saveLiveToPhotos = true
 
     var body: some View {
         Form {
@@ -119,6 +126,12 @@ struct SettingsView: View {
             Section("文件名") {
                 Toggle("截断时另存完整描述 .txt", isOn: $saveFullDescTxt)
                 Text("描述太长、文件名放不下时，在同一文件夹另存一个同名 .txt，里面是完整描述。")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Section("实况图") {
+                Toggle("实况图自动存入「照片」", isOn: $saveLiveToPhotos)
+                Text("抖音图集里的实况图直接存进「照片」App，不在下载文件夹留文件。关闭后，或没有「照片」的添加权限时，以 .jpg + .mov 存在下载文件夹。")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -1,7 +1,9 @@
 import AppKit
 
-/// 命令行测试入口：YunHai --selftest <链接> <输出文件夹> [--items 1,3]
+/// 命令行测试入口：YunHai --selftest <链接> <输出文件夹> [--items 1,3] [--fake-photos ok]
 /// --items：只下载这些编号（从 1 开始），并试着加载全部缩略图；不下载背景音乐。
+/// --fake-photos ok|denied|fail|mixed：用假的「照片」测试实况的存放逻辑；不写时等于关闭自动存入。
+/// 任何情况下都不碰系统「照片」图库。
 /// 不显示任何窗口，用临时网页会话；目前只下载抖音图集，视频作品只解析不下载。
 enum SelfTest {
     static func arguments() -> (link: String, out: String, items: String?)? {
@@ -57,8 +59,12 @@ enum SelfTest {
             print("缩略图：加载 \(thumbs.images.count)/\(album.items.count)")
         }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let r = try await AlbumDownloader.downloadAll(info: info, album: album, only: only, in: dir) { _, _ in }
-        print("保存到：\(r.folder?.lastPathComponent ?? "（单个文件）")")
+        let a = CommandLine.arguments
+        var store: LivePhotoStore?
+        if let i = a.firstIndex(of: "--fake-photos"), a.count > i + 1 { store = FakePhotos(mode: a[i + 1]) }
+        let r = try await AlbumDownloader.downloadAll(info: info, album: album, only: only, in: dir, livePhotos: store) { _, _ in }
+        print("保存到：\(r.folder?.lastPathComponent ?? "（没有作品文件夹）")")
+        for line in AlbumMessages.photosLines(r) + AlbumMessages.notes(r) { print("提示：\(line)") }
         printFiles(r.files)
         if !r.existing.isEmpty {
             print("已存在，跳过：")
@@ -71,6 +77,24 @@ enum SelfTest {
             printFiles(m.files)
         }
         if r.failedCount > 0 { throw AppError("有 \(r.failedCount) 个文件下载失败") }
+    }
+
+    /// 假的「照片」：不保存任何东西，只检查收到的一对文件并按指定方式返回；mixed 为一张成功一张失败交替
+    private final class FakePhotos: LivePhotoStore, @unchecked Sendable {
+        let mode: String
+        private var count = 0
+        init(mode: String) { self.mode = mode }
+
+        func save(jpg: URL, mov: URL) async -> LivePhotoSaveOutcome {
+            count += 1   // AlbumDownloader 一次只存一张
+            print("  假「照片」收到 \(jpg.path)、\(mov.lastPathComponent)，存在：\([jpg, mov].allSatisfy { FileManager.default.fileExists(atPath: $0.path) })")
+            switch mode {
+            case "ok": return .saved
+            case "denied": return .denied
+            case "mixed": return count % 2 == 1 ? .saved : .failed(AppError("测试用的失败"))
+            default: return .failed(AppError("测试用的失败"))
+            }
+        }
     }
 
     private static func printFiles(_ files: [URL]) {

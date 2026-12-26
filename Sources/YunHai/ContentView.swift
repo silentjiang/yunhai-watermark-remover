@@ -111,12 +111,15 @@ struct ContentView: View {
                                 }
                             }
                         }
-                        if model.isDownloading || model.savedFile != nil {
+                        if model.isDownloading || model.savedFile != nil || model.photosSaved > 0 {
                             ProgressView(value: model.progress)
                             HStack {
                                 Text(String(format: "%.0f%%", model.progress * 100))
                                     .font(.caption).foregroundStyle(.secondary)
                                 Spacer()
+                                if model.photosSaved > 0 {
+                                    Button("打开「照片」") { PhotosSaver.openPhotos() }
+                                }
                                 if model.savedFile != nil {
                                     Button("在访达中显示") { model.revealInFinder() }
                                 }

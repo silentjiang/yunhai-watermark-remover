@@ -139,9 +139,8 @@ struct AlbumPickerView: View {
                 Button("取消") { close() }
                     .keyboardShortcut(.cancelAction)
                 Button("下载所选（\(selection.count)）") {
-                    // 关掉窗口，进度和结果在主界面显示
-                    model.downloadAlbum(only: selection)
-                    close()
+                    // 开始下载就关掉窗口，进度和结果在主界面显示；在提示框里点了「取消」则留着
+                    if model.downloadAlbum(only: selection) { close() }
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(selection.isEmpty || model.isBusy)
@@ -160,7 +159,7 @@ struct AlbumPickerView: View {
             Button("停止下载") { model.cancel() }
         } else if !model.errorText.isEmpty {
             Text(model.errorText).font(.callout).foregroundStyle(.red).lineLimit(2).help(model.errorText)
-        } else if model.savedFile != nil {
+        } else if model.savedFile != nil || model.photosSaved > 0 {
             Text(model.statusText).font(.callout).foregroundStyle(.secondary).lineLimit(2).help(model.statusText)
         }
     }
