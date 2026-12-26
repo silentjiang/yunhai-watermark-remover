@@ -95,7 +95,13 @@ struct ContentView: View {
 
                         // 三个下载按钮：放得下就一行，否则分两行，文字不省略
                         if let album = info.album {
-                            HStack { albumButton; albumAudioButton(album) }
+                            ViewThatFits(in: .horizontal) {
+                                HStack { albumButton; albumPickButton(album); albumAudioButton(album) }
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack { albumButton; albumPickButton(album) }
+                                    albumAudioButton(album)
+                                }
+                            }
                         } else {
                             ViewThatFits(in: .horizontal) {
                                 HStack { videoButton; bothButton; audioButton }
@@ -172,6 +178,19 @@ struct ContentView: View {
         }
         .fixedSize()
         .disabled(model.isBusy)
+    }
+
+    /// 多于一项的图集才显示
+    @ViewBuilder private func albumPickButton(_ album: ImageAlbum) -> some View {
+        if album.items.count > 1 {
+            Button {
+                model.openAlbumPicker()
+            } label: {
+                Label("选择下载…", systemImage: "checklist")
+            }
+            .fixedSize()
+            .disabled(model.isBusy)
+        }
     }
 
     private func albumAudioButton(_ album: ImageAlbum) -> some View {

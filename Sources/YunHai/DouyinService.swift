@@ -120,9 +120,12 @@ enum DouyinService {
             let all = urls(image).filter { !isWatermarked($0) }
             let jpeg = all.filter { ["jpeg", "jpg"].contains($0.pathExtension.lowercased()) }
             let video = image["video"] as? [String: Any]
+            let webp = all.filter { $0.pathExtension.lowercased() == "webp" }
             return AlbumItem(imageURLs: jpeg.isEmpty ? Array(all.prefix(1)) : jpeg,
                              videoURLs: urls(video?["play_addr"] as? [String: Any]).filter { !isWatermarked($0) },
-                             isLivePhoto: (image["live_photo_type"] as? Int) == 1)
+                             isLivePhoto: (image["live_photo_type"] as? Int) == 1,
+                             thumbnailURLs: webp + all.filter { !webp.contains($0) },
+                             duration: (video?["duration"] as? NSNumber).map { $0.doubleValue / 1000 })
         }
         guard items.contains(where: { !$0.imageURLs.isEmpty }) else {
             throw AppError("没有找到可用的无水印图片地址。")

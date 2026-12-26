@@ -231,14 +231,20 @@ enum FileNaming {
         return Destination(stem: dir.appendingPathComponent(name), primaryExt: exts[0], truncated: truncated)
     }
 
-    /// 在下载文件夹里新建一个「描述」文件夹（图集用）；同名时加 " (2)"、" (3)"
-    static func createUniqueFolder(baseName: String, in dir: URL? = nil) throws -> (url: URL, truncated: Bool) {
+    /// 作品文件夹上的隐藏标记（扩展属性），记着作品 ID
+    private static let workIDAttribute = "io.github.yunhai.work-id"
+
+    /// 图集的「描述」文件夹。同一作品（按隐藏标记里的作品 ID 判断）下载过就用回原来的文件夹；
+    /// 同名但不是这个作品、或没有标记的文件夹不动它，改用 " (2)"、" (3)"，避免两个作品的 01.jpg 混在一起。
+    static func workFolder(baseName: String, workID: String, in dir: URL? = nil) throws
+        -> (url: URL, truncated: Bool, isNew: Bool) {
         let dir = try dir ?? outputDirectory()
         let (base, truncated) = truncateUTF8(baseName, maxBytes: maxBaseBytes)
         let safeBase = base.isEmpty ? "图集" : base
         var url = dir.appendingPathComponent(safeBase, isDirectory: true)
         var n = 2
         while FileManager.default.fileExists(atPath: url.path) {
+            if readWorkID(url) == workID { return (url, truncated, false) }
             url = dir.appendingPathComponent("\(safeBase) (\(n))", isDirectory: true)
             n += 1
         }
@@ -247,7 +253,18 @@ enum FileNaming {
         } catch {
             throw DownloadError.fromSystemError(error)
         }
-        return (url, truncated)
+        // 写不进标记也不影响下载，只是下次会另建文件夹
+        let id = Array(workID.utf8)
+        if setxattr(url.path, workIDAttribute, id, id.count, 0, 0) != 0 {
+            DownloadErrorText.log("写入作品标记失败：errno \(errno)")
+        }
+        return (url, truncated, true)
+    }
+
+    private static func readWorkID(_ folder: URL) -> String? {
+        var buf = [UInt8](repeating: 0, count: 128)
+        let n = getxattr(folder.path, workIDAttribute, &buf, buf.count, 0, 0)
+        return n > 0 ? String(decoding: buf[0..<n], as: UTF8.self) : nil
     }
 }
 

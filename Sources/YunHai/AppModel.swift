@@ -14,6 +14,10 @@ final class AppModel: ObservableObject {
     /// 「解析失败」提示框（没找到链接，或其他来源解析失败时弹出）
     @Published var showParseFailedAlert = false
 
+    /// 图集挑选窗口和它的缩略图（缩略图在换作品前一直留着，重开窗口不用再下）
+    private let picker = AlbumPickerWindow()
+    private(set) var thumbnails = AlbumThumbnails()
+
     private var task: Task<Void, Never>?
     /// 上一次开始解析的链接（规范化之后），只存在内存里，关掉 App 就清空
     private var lastParsedURL: String?
@@ -37,6 +41,8 @@ final class AppModel: ObservableObject {
 
     private func resetForParse() {
         task?.cancel()
+        picker.close()
+        thumbnails = AlbumThumbnails()
         errorText = ""
         statusText = ""
         info = nil
@@ -106,15 +112,23 @@ final class AppModel: ObservableObject {
         case both       // 音视频同时下载（只联网下载一次视频，再从中导出音频）
     }
 
-    /// 图集：下载全部图片和实况视频，或只下载背景音乐
-    func downloadAlbum(audioOnly: Bool = false) {
+    /// 打开「选择要下载的内容」窗口
+    func openAlbumPicker() {
+        guard let album = info?.album else { return }
+        picker.show(AlbumPickerView(model: self, thumbnails: thumbnails, album: album) { [weak self] in
+            self?.picker.close()
+        })
+    }
+
+    /// 图集：下载图片和实况视频（only 为 nil 时全部，否则只下载这些序号），或只下载背景音乐
+    func downloadAlbum(audioOnly: Bool = false, only: Set<Int>? = nil) {
         guard let info, let album = info.album else { return }
         task?.cancel()
         errorText = ""
         savedFile = nil
         progress = 0
         isDownloading = true
-        statusText = audioOnly ? "正在下载背景音乐…" : "正在下载 0/\(album.fileCount)…"
+        statusText = audioOnly ? "正在下载背景音乐…" : "正在下载 0/\(album.fileCount(only: only))…"
 
         task = Task { [weak self] in
             guard let self else { return }
@@ -125,7 +139,7 @@ final class AppModel: ObservableObject {
                     r = try await AlbumDownloader.downloadMusic(info: info, album: album)
                 } else {
                     weak let model = self
-                    r = try await AlbumDownloader.downloadAll(info: info, album: album) { done, total in
+                    r = try await AlbumDownloader.downloadAll(info: info, album: album, only: only) { done, total in
                         Task { @MainActor in
                             guard let model, model.isDownloading else { return }
                             model.progress = max(model.progress, Double(done) / Double(total))
@@ -163,14 +177,18 @@ final class AppModel: ObservableObject {
         }
         guard let saved = savedFile else { return }
         progress = 1
-        statusText = "下载完成：\(saved.lastPathComponent)" + (r.folder == nil ? "" : "（\(r.files.count) 个文件）")
-            + (r.livePhotoCount > 0 ? "\n另做好 \(r.livePhotoCount) 组苹果实况照片，在子文件夹「\(AlbumDownloader.livePhotoFolderName)」里" : "")
-            + (r.livePhotoFailed > 0 ? "\n有 \(r.livePhotoFailed) 组没能做成苹果实况照片（图片和视频已保存）" : "")
+        let skipped = r.existing.count
+        let count = r.files.isEmpty && skipped > 0 ? "\(skipped) 个文件之前都已下载过，没有重复下载"
+            : "\(r.files.count) 个文件" + (skipped > 0 ? "，另有 \(skipped) 个之前已下载过，已跳过" : "")
+        statusText = "下载完成：\(saved.lastPathComponent)" + (r.folder == nil ? "" : "（\(count)）")
+            + (r.livePhotoCount > 0 ? "\n其中 \(r.livePhotoCount) 组是实况照片：把同编号的 .jpg 和 .mov 两个一起选中，拖进「照片」就是一张实况" : "")
+            + (r.livePhotoFailed > 0 ? "\n有 \(r.livePhotoFailed) 组没能做成实况照片，已存成普通的 .jpg 和 .mp4" : "")
             + (r.txt != nil ? "\n（描述过长，名字已截断，完整描述另存为 .txt）" : r.truncated ? "\n（描述过长，名字已截断）" : "")
         // 等这次下载任务结束（按钮恢复可用）后再弹框
         DispatchQueue.main.async { [weak self] in
             self?.showDownloadSucceededAlert(files: [saved], truncated: r.truncated, txt: r.txt,
-                                             folderCount: r.folder == nil ? nil : r.files.count)
+                                             folderNote: r.folder == nil ? nil : count,
+                                             title: r.files.isEmpty ? "之前已经下载过" : "下载成功")
         }
     }
 
@@ -304,11 +322,12 @@ final class AppModel: ObservableObject {
     }
 
     /// 「下载成功」提示框：文件名（每行一个）、所在文件夹、截断/另存 .txt 说明
-    /// folderCount 不为 nil 时，files 是一个文件夹，里面有 folderCount 个文件
-    private func showDownloadSucceededAlert(files: [URL], truncated: Bool, txt: URL?, folderCount: Int? = nil) {
+    /// folderNote 不为 nil 时，files 是一个文件夹，folderNote 说明这次存了几个文件
+    private func showDownloadSucceededAlert(files: [URL], truncated: Bool, txt: URL?, folderNote: String? = nil,
+                                            title: String = "下载成功") {
         guard let first = files.first else { return }
         var text = "已保存：\n" + files.map(\.lastPathComponent).joined(separator: "\n")
-        if let folderCount { text += "\n（文件夹，共 \(folderCount) 个文件）" }
+        if let folderNote { text += "\n（文件夹，\(folderNote)）" }
         text += "\n\n所在文件夹：\n" + Prefs.displayPath(first.deletingLastPathComponent())
         if let txt {
             text += "\n\n描述过长，文件名已截断，完整描述另存为：\n" + txt.lastPathComponent
@@ -316,7 +335,7 @@ final class AppModel: ObservableObject {
             text += "\n\n描述过长，文件名已截断。"
         }
         let alert = NSAlert()
-        alert.messageText = "下载成功"
+        alert.messageText = title
         alert.informativeText = text
         alert.alertStyle = .informational
         alert.addButton(withTitle: "好")             // 默认按钮（回车）
