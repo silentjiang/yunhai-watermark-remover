@@ -124,6 +124,25 @@
                                         <TextBlock Text="仅下载音频"/>
                                     </StackPanel>
                                 </Button>
+                                <!-- 抖音图集：下载全部 / 选择下载… / 仅下载音频（背景音乐） -->
+                                <Button x:Name="AlbumAllButton" Click="AlbumAll_Click" Margin="0,0,8,6" Visibility="Collapsed">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE896;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock Text="下载全部"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="AlbumPickButton" Click="AlbumPick_Click" Margin="0,0,8,6" Visibility="Collapsed">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE9D5;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock Text="选择下载…"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="AlbumAudioButton" Click="AlbumAudio_Click" Margin="0,0,8,6" Visibility="Collapsed">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE8D6;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock Text="仅下载音频"/>
+                                    </StackPanel>
+                                </Button>
                             </WrapPanel>
 
                             <StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Margin="0,2,0,0">

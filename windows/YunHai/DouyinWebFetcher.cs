@@ -162,15 +162,62 @@ public sealed class DouyinWebFetcher
         core.Navigate($"https://www.douyin.com/video/{videoId}");
 
         var token = _timers.Token;
-        _ = Task.Delay(TimeSpan.FromSeconds(20), token).ContinueWith(t =>
-        {
-            if (!t.IsCanceled) Application.Current.Dispatcher.InvokeAsync(ShowForVerification);
-        }, TaskScheduler.Default);
+        _ = WatchForVerification(token);
         _ = Task.Delay(TimeSpan.FromMinutes(5), token).ContinueWith(t =>
         {
             if (!t.IsCanceled) Application.Current.Dispatcher.InvokeAsync(() =>
                 Finish(null, new AppError("等待抖音数据超时（5 分钟）。请检查网络后重试。")));
         }, TaskScheduler.Default);
+    }
+
+    /// 这么久还没拿到数据就重新加载一次网页（图集作品有时要 25 秒以上）
+    const int ReloadAfter = 30;
+    /// 这么久还没拿到数据就显示网页窗口，让用户自己看
+    const int ShowAfter = 60;
+
+    /// 每秒看一次：连续两次看到滑块就马上弹出窗口；30 秒时重新加载一次；60 秒仍没有数据就弹出窗口。与 Mac 版一致
+    async Task WatchForVerification(CancellationToken token)
+    {
+        int captchaSeen = 0;
+        for (int second = 1; second <= ShowAfter; second++)
+        {
+            try { await Task.Delay(1000, token); } catch { return; }
+            if (_finished || _web?.CoreWebView2 == null) return;
+            captchaSeen = await CaptchaVisible() ? captchaSeen + 1 : 0;
+            if (_finished || token.IsCancellationRequested) return;
+            if (captchaSeen >= 2) break;
+            if (second == ReloadAfter && captchaSeen == 0)
+            {
+                try { _web?.CoreWebView2?.Reload(); } catch { }
+            }
+        }
+        ShowForVerification();
+    }
+
+    const string CaptchaScript = """
+    (function () {
+      if (/验证码/.test(document.title)) return true;
+      var els = document.querySelectorAll('[id*="captcha"], [class*="captcha"], iframe[src*="captcha"], iframe[src*="verifycenter"]');
+      for (var i = 0; i < els.length; i++) {
+        var e = els[i];
+        if (String(e.src || '').indexOf('nocaptcha') !== -1) continue;
+        var r = e.getBoundingClientRect(), s = getComputedStyle(e);
+        if (r.width >= 200 && r.height >= 150 && s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > 0.1) return true;
+      }
+      return false;
+    })()
+    """;
+
+    /// 页面上是否真的显示着滑块验证（抖音平时也会放隐藏的验证组件，所以要求元素可见并且够大）
+    async Task<bool> CaptchaVisible()
+    {
+        try
+        {
+            var core = _web?.CoreWebView2;
+            if (core == null) return false;
+            return await core.ExecuteScriptAsync(CaptchaScript) == "true";
+        }
+        catch { return false; }
     }
 
     void ShowForVerification()

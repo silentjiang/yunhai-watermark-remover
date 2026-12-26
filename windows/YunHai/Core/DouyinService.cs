@@ -44,16 +44,14 @@ public static class DouyinService
         }
         foreach (var u in visited)
             if (IdFromUrl(u) is { } found) return found;
-        throw new AppError("没能从链接中找到抖音视频 ID，请确认复制的是视频分享链接。");
+        throw new AppError("没能从链接中找到抖音作品 ID，请确认复制的是抖音作品的分享链接。");
     }
 
-    /// 返回 null 表示 URL 里没有 ID；图文时抛错
+    /// 视频（/video/）和图文（/note/、/slides/）都取出作品 ID；返回 null 表示 URL 里没有 ID
     public static string? IdFromUrl(Uri url)
     {
         var s = url.ToString();
-        if (Regex.IsMatch(s, @"/note/\d+") || Regex.IsMatch(s, @"/slides/\d+"))
-            throw new AppError("这是抖音图文作品，暂不支持图文。");
-        foreach (var p in new[] { @"/video/(\d+)", @"[?&]modal_id=(\d+)", @"[?&]aweme_id=(\d+)" })
+        foreach (var p in new[] { @"/(?:video|note|slides)/(\d+)", @"[?&]modal_id=(\d+)", @"[?&]aweme_id=(\d+)" })
         {
             var m = Regex.Match(s, p);
             if (m.Success) return m.Groups[1].Value;
@@ -91,7 +89,7 @@ public static class DouyinService
         using (doc)
         {
             if (detail.TryGetProperty("images", out var images) && images.ValueKind == JsonValueKind.Array && images.GetArrayLength() > 0)
-                throw new AppError("这是抖音图文作品，暂不支持图文。");
+                return ParseAlbum(detail, images, id);
             if (!detail.TryGetProperty("video", out var video) || video.ValueKind != JsonValueKind.Object)
                 throw new AppError("抖音数据中没有视频信息。");
 
@@ -153,6 +151,63 @@ public static class DouyinService
                 Candidates = candidates,
             };
         }
+    }
+
+    /// 图集（照片、实况图），与 Mac 版一致
+    static VideoInfo ParseAlbum(JsonElement detail, JsonElement images, string id)
+    {
+        var items = new List<AlbumItem>();
+        foreach (var image in images.EnumerateArray())
+        {
+            if (image.ValueKind != JsonValueKind.Object) continue;
+            // 注意：只用 url_list，故意不使用 download_url_list（底部带抖音号水印）
+            var all = Urls(image).Where(u => !IsWatermarked(u)).ToList();
+            bool IsExt(Uri u, params string[] exts) =>
+                exts.Contains(System.IO.Path.GetExtension(u.AbsolutePath).TrimStart('.').ToLowerInvariant());
+            var jpeg = all.Where(u => IsExt(u, "jpeg", "jpg")).ToList();
+            var webp = all.Where(u => IsExt(u, "webp")).ToList();
+            List<Uri> videoUrls = new();
+            double? duration = null;
+            if (image.TryGetProperty("video", out var video) && video.ValueKind == JsonValueKind.Object)
+            {
+                if (video.TryGetProperty("play_addr", out var pa) && pa.ValueKind == JsonValueKind.Object)
+                    videoUrls = Urls(pa).Where(u => !IsWatermarked(u)).ToList();
+                if (Int(video, "duration") is long ms && ms > 0) duration = ms / 1000.0;
+            }
+            items.Add(new AlbumItem
+            {
+                ImageUrls = jpeg.Count > 0 ? jpeg : all.Take(1).ToList(),
+                VideoUrls = videoUrls,
+                IsLivePhoto = Int(image, "live_photo_type") == 1,
+                // Windows 自带的图片解码不一定支持 webp，缩略图优先用 jpeg
+                ThumbnailUrls = jpeg.Concat(all.Where(u => !jpeg.Contains(u))).ToList(),
+                Duration = duration,
+            });
+        }
+        if (!items.Any(i => i.ImageUrls.Count > 0))
+            throw new AppError("没有找到可用的无水印图片地址。");
+        // 图集作品的 video.play_addr 是背景音乐
+        var music = new List<Uri>();
+        if (detail.TryGetProperty("video", out var v) && v.ValueKind == JsonValueKind.Object
+            && v.TryGetProperty("play_addr", out var mp) && mp.ValueKind == JsonValueKind.Object)
+            music = Urls(mp);
+        var awemeId = Str(detail, "aweme_id") ?? id;
+        return new VideoInfo
+        {
+            Platform = Platform.Douyin,
+            Id = awemeId,
+            Title = Str(detail, "desc") ?? "",
+            CoverUrl = items.Select(i => i.ImageUrls.FirstOrDefault()).FirstOrDefault(u => u != null),
+            PageUrl = new Uri($"https://www.douyin.com/note/{awemeId}"),
+            Album = new ImageAlbum { Items = items, MusicUrls = music },
+        };
+    }
+
+    /// 带水印的图片模板（tplv-dy-water）或视频地址（playwm）
+    public static bool IsWatermarked(Uri url)
+    {
+        var s = url.ToString();
+        return s.Contains("dy-water") || s.Contains("/playwm");
     }
 
     static List<Uri> Urls(JsonElement addr)

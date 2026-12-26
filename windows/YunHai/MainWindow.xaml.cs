@@ -189,21 +189,32 @@ public partial class MainWindow : Window
     }
 
     // ===== 界面状态 =====
-    void SetError(string s) { ErrorText.Text = s; ErrorText.Visibility = s.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
-    void SetStatus(string s) { StatusText.Text = s; StatusText.Visibility = s.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
+    void SetError(string s) { ErrorText.Text = s; ErrorText.Visibility = s.Length > 0 ? Visibility.Visible : Visibility.Collapsed; _picker?.Refresh(); }
+    void SetStatus(string s) { StatusText.Text = s; StatusText.Visibility = s.Length > 0 ? Visibility.Visible : Visibility.Collapsed; _picker?.Refresh(); }
+
+    // 给「选择要下载的内容」窗口用
+    internal bool IsDownloading => _isDownloading;
+    internal bool Busy => IsBusy;
+    internal string StatusMessage => StatusText.Text;
+    internal string ErrorMessage => ErrorText.Text;
+    internal bool HasResult => _savedFile != null;
+    internal void CancelDownload() => _cts?.Cancel();
     void SetProgress(double p) { Progress.Value = p; PercentText.Text = $"{Math.Round(p * 100):0}%"; }
 
     void UpdateUI()
     {
         bool busy = IsBusy;
         Location.IsEnabled = !_isDownloading;
-        QualityPicker.IsEnabled = !_isDownloading;
+        QualityPicker.IsEnabled = !_isDownloading && _info?.Album == null;   // 图集没有画质可选
         PasteButton.IsEnabled = !busy;
         ParseButton.IsEnabled = !busy && Input.Text.Trim().Length > 0;
         BusyPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         VideoButton.IsEnabled = BothButton.IsEnabled = AudioButton.IsEnabled = !busy;
+        AlbumAllButton.IsEnabled = AlbumPickButton.IsEnabled = !busy;
+        AlbumAudioButton.IsEnabled = !busy && _info?.Album?.MusicUrls.Count > 0;
         ProgressPanel.Visibility = _isDownloading || _savedFile != null ? Visibility.Visible : Visibility.Collapsed;
         RevealButton.Visibility = _savedFile != null ? Visibility.Visible : Visibility.Collapsed;
+        _picker?.Refresh();
     }
 
     void UpdateInfo()
@@ -212,9 +223,18 @@ public partial class MainWindow : Window
         InfoPanel.Visibility = Visibility.Visible;
         PlatformText.Text = _info.Platform.Name();
         TitleText.Text = _info.Title.Length == 0 ? "（无描述）" : _info.Title;
+        var album = _info.Album;
         var c = _info.Best(Prefs.QualityMode);
-        QualityText.Text = c == null ? "" : $"画质：{c.ResolutionText}{CodecText(c)}（{Prefs.QualityMode.Title()}）";
-        IdText.Text = $"视频 ID：{_info.Id}";
+        QualityText.Text = album != null ? album.Summary
+            : c == null ? "" : $"画质：{c.ResolutionText}{CodecText(c)}（{Prefs.QualityMode.Title()}）";
+        IdText.Text = $"{(album == null ? "视频" : "作品")} ID：{_info.Id}";
+        var video = album == null ? Visibility.Visible : Visibility.Collapsed;
+        var albumVis = album != null ? Visibility.Visible : Visibility.Collapsed;
+        VideoButton.Visibility = BothButton.Visibility = AudioButton.Visibility = video;
+        AlbumAllButton.Visibility = AlbumAudioButton.Visibility = albumVis;
+        // 多于一项的图集才显示「选择下载…」
+        AlbumPickButton.Visibility = album?.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateUI();
     }
 
     static string CodecText(VideoCandidate c) => c.IsH264 switch
@@ -279,6 +299,7 @@ public partial class MainWindow : Window
         }
 
         _cts?.Cancel();
+        _picker?.Close();
         SetError(""); SetStatus("");
         _info = null; _savedFile = null; SetProgress(0);
         UpdateInfo();

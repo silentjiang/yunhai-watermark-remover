@@ -58,6 +58,8 @@ public sealed class VideoInfo
     public List<VideoCandidate> Candidates { get; init; } = new();
     /// 有单独的 m4a（AAC）音频格式（其他来源「仅下载音频」时直接下载它）
     public bool HasM4AAudio { get; init; }
+    /// 抖音图集；普通视频为 null（图集没有 Candidates）
+    public ImageAlbum? Album { get; init; }
 
     /// 最高画质：宽×高 最大，其次码率最大。
     /// 优先 H.264：只在 H.264 里按同样规则选；找不到 H.264 就退回最高画质。
@@ -87,7 +89,7 @@ public sealed class VideoInfo
             if (t.Length > 0) return t;
             return Platform switch
             {
-                Platform.Douyin => "抖音视频",
+                Platform.Douyin => Album == null ? "抖音视频" : "抖音图集",
                 Platform.TikTok => "TikTok视频",
                 _ => "视频",
             };
@@ -274,5 +276,95 @@ public static class FileNaming
         int n = 2;
         while (Taken(nm)) { nm = $"{safeBase} ({n})"; n++; }
         return new Destination { Stem = System.IO.Path.Combine(dir, nm), PrimaryExt = exts[0], Truncated = truncated };
+    }
+
+    /// 作品文件夹上的标记（NTFS 备用数据流，看不见），记着作品 ID；写不进去（例如 U 盘的 exFAT）也不影响下载
+    const string WorkIdStream = ":yunhai.work-id";
+
+    /// 图集的「描述」文件夹（只找位置，不创建）。同一作品（按标记里的作品 ID 判断）下载过就用回原来的文件夹；
+    /// 同名但不是这个作品、或没有标记的文件夹不动它，改用 " (2)"、" (3)"，避免两个作品的 01.jpg 混在一起。与 Mac 版一致。
+    public static (string Path, bool Truncated, bool Exists) LocateWorkFolder(string baseName, string workId)
+    {
+        var dir = OutputDirectory();
+        // 文件夹里的文件名是 "01.jpg" 这样的短名字，给它们留出余地
+        int byPath = MaxPathChars - dir.TrimEnd('\\', '/').Length - 1 - " (99)".Length - "\\100.jpg".Length;
+        int limit = Math.Max(MinBaseChars, Math.Min(MaxBaseChars, byPath));
+        var (b, truncated) = Truncate(baseName, limit);
+        var safeBase = b.Length == 0 ? "图集" : b;
+        var path = System.IO.Path.Combine(dir, safeBase);
+        int n = 2;
+        while (Directory.Exists(path) || File.Exists(path))
+        {
+            if (Directory.Exists(path) && ReadWorkId(path) == workId) return (path, truncated, true);
+            path = System.IO.Path.Combine(dir, $"{safeBase} ({n})");
+            n++;
+        }
+        return (path, truncated, false);
+    }
+
+    /// 新建作品文件夹，并写上作品 ID 标记
+    public static void CreateWorkFolder(string path, string workId)
+    {
+        try { Directory.CreateDirectory(path); }
+        catch (Exception ex) { throw DownloadError.FromException(ex); }
+        try { File.WriteAllText(path + WorkIdStream, workId); }
+        catch (Exception ex) { DownloadErrorText.Log("写入作品标记失败（下次会另建文件夹）：" + ex.Message); }
+    }
+
+    static string? ReadWorkId(string folder)
+    {
+        try { return File.ReadAllText(folder + WorkIdStream).Trim(); }
+        catch { return null; }
+    }
+}
+
+/// 抖音图集里的一项：一张图，实况图（或短视频片段）另带一段视频
+public sealed class AlbumItem
+{
+    public List<Uri> ImageUrls { get; init; } = new();
+    public List<Uri> VideoUrls { get; init; } = new();
+    /// 抖音标记的真正实况图（live_photo_type=1）；普通短视频片段为 false
+    public bool IsLivePhoto { get; init; }
+    /// 挑选窗口里显示缩略图用的地址
+    public List<Uri> ThumbnailUrls { get; init; } = new();
+    /// 视频时长（秒）；没有视频或抖音没给时为 null
+    public double? Duration { get; init; }
+    public bool HasVideo => VideoUrls.Count > 0;
+    /// 这一项会存成几个文件
+    public int FileCount => HasVideo ? 2 : 1;
+    /// 「图片」「实况 0:03」「短视频 0:05」
+    public string KindText
+    {
+        get
+        {
+            if (!HasVideo) return "图片";
+            var kind = IsLivePhoto ? "实况" : "短视频";
+            if (Duration is not double d || d <= 0) return kind;
+            int s = Math.Max(1, (int)d);
+            return $"{kind} {s / 60}:{s % 60:00}";
+        }
+    }
+}
+
+public sealed class ImageAlbum
+{
+    public List<AlbumItem> Items { get; init; } = new();
+    /// 作品背景音乐；没有时为空
+    public List<Uri> MusicUrls { get; init; } = new();
+
+    public int LiveCount => Items.Count(i => i.HasVideo && i.IsLivePhoto);
+    public int ClipCount => Items.Count(i => i.HasVideo && !i.IsLivePhoto);
+    /// 要下载的文件总数；only 为 null 表示全部
+    public int FileCount(ISet<int>? only = null) =>
+        Items.Select((it, i) => (it, i)).Where(x => only?.Contains(x.i) ?? true).Sum(x => x.it.FileCount);
+    public string Summary
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (LiveCount > 0) parts.Add($"实况 {LiveCount} 段");
+            if (ClipCount > 0) parts.Add($"短视频 {ClipCount} 段");
+            return $"图集 {Items.Count} 张" + (parts.Count == 0 ? "" : $"（含{string.Join("、", parts)}）");
+        }
     }
 }
