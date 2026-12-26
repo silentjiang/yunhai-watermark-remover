@@ -105,7 +105,7 @@ yt-dlp 的官方可执行程序是用 PyInstaller 打包的，内部包含 Pytho
 
 3. .NET 运行时
 ----------------------------------------------------------------
-版本：10.0.15（Microsoft.NETCore.App、Microsoft.WindowsDesktop.App，
+版本：10.0.16（Microsoft.NETCore.App、Microsoft.WindowsDesktop.App，
       以 self-contained 方式打包进 exe）
 许可证：MIT License
 全文：dotnet-runtime-LICENSE.txt、dotnet-windowsdesktop-LICENSE.txt
