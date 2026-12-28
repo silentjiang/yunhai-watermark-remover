@@ -4,6 +4,8 @@ enum Platform: String {
     case douyin = "抖音"
     case tiktok = "TikTok"
     case kuaishou = "快手"
+    case x = "X"
+    case instagram = "Instagram"
     /// 其他网站：用内置 yt-dlp 尝试解析
     case other = "其他来源"
 
@@ -13,14 +15,19 @@ enum Platform: String {
         if matches("douyin.com") || matches("iesdouyin.com") { return .douyin }
         if matches("tiktok.com") { return .tiktok }
         if matches("kuaishou.com") || matches("gifshow.com") || matches("chenzhongtech.com") { return .kuaishou }
+        if matches("x.com") || matches("twitter.com") { return .x }
+        if matches("instagram.com") || matches("instagr.am") { return .instagram }
         return nil
     }
+
+    /// 下载时要用内置 ffmpeg（合并单独的视频和音频）
+    var usesFFmpeg: Bool { self == .other || self == .instagram }
 }
 
 /// 一个可下载的清晰度选项
 struct VideoCandidate {
     enum Source {
-        case ytdlpFormat(String)   // TikTok / 其他来源：yt-dlp format_id
+        case ytdlpFormat(String)   // TikTok / Instagram / 其他来源：yt-dlp format_id（Instagram 可能是「视频+音频」）
         case urls([URL])           // 抖音：直链（按顺序尝试）
     }
     var width: Int
@@ -72,6 +79,8 @@ struct VideoInfo {
         case .douyin: return album == nil ? "抖音视频" : "抖音图集"
         case .tiktok: return "TikTok视频"
         case .kuaishou: return "快手视频"
+        case .x: return album == nil ? "X视频" : "X图片"
+        case .instagram: return album == nil ? "Instagram视频" : "Instagram图片"
         case .other: return "视频"
         }
     }

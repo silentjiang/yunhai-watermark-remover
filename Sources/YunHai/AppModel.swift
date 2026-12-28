@@ -95,6 +95,10 @@ final class AppModel: ObservableObject {
                     }
                 case .kuaishou:
                     result = try await KuaishouService.fetchInfo(url: url)
+                case .x:
+                    result = try await XService.fetchInfo(url: url)
+                case .instagram:
+                    result = try await InstagramService.fetchInfo(url: url)
                 case .douyin:
                     result = try await DouyinService.fetchInfo(url: url) { [weak self] in
                         self?.statusText = "抖音可能需要验证，请在弹出的窗口里完成滑块，完成后会自动继续。"
@@ -301,10 +305,16 @@ final class AppModel: ObservableObject {
                         _ = try await TikTokService.download(info: info, formatID: fid, formatArgs: args,
                                                              to: videoPath, progress: onProgress)
                     }
+                case .ytdlpFormat(let spec) where info.platform == .instagram:
+                    _ = try await TikTokService.download(info: info, formatID: spec,
+                                                         formatArgs: ["-f", spec, "--merge-output-format", "mp4"],
+                                                         to: videoPath, progress: onProgress)
                 case .ytdlpFormat(let fid):
                     _ = try await TikTokService.download(info: info, formatID: fid, to: videoPath, progress: onProgress)
                 case .urls(let urls) where info.platform == .kuaishou:
                     _ = try await KuaishouService.download(urls: urls, to: videoPath, progress: onProgress)
+                case .urls(let urls) where info.platform == .x:
+                    _ = try await XService.download(urls: urls, to: videoPath, progress: onProgress)
                 case .urls(let urls):
                     _ = try await DouyinService.download(urls: urls, to: videoPath, progress: onProgress)
                 }

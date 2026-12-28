@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace YunHai;
 
-public enum Platform { Douyin, TikTok, Kuaishou, Other }
+public enum Platform { Douyin, TikTok, Kuaishou, X, Instagram, Other }
 
 public static class PlatformExt
 {
@@ -13,6 +13,8 @@ public static class PlatformExt
         Platform.Douyin => "抖音",
         Platform.TikTok => "TikTok",
         Platform.Kuaishou => "快手",
+        Platform.X => "X",
+        Platform.Instagram => "Instagram",
         _ => "其他来源",
     };
 
@@ -23,8 +25,13 @@ public static class PlatformExt
         if (Matches("douyin.com") || Matches("iesdouyin.com")) return Platform.Douyin;
         if (Matches("tiktok.com")) return Platform.TikTok;
         if (Matches("kuaishou.com") || Matches("gifshow.com") || Matches("chenzhongtech.com")) return Platform.Kuaishou;
+        if (Matches("x.com") || Matches("twitter.com")) return Platform.X;
+        if (Matches("instagram.com") || Matches("instagr.am")) return Platform.Instagram;
         return null;
     }
+
+    /// 下载时要用内置 ffmpeg（合并单独的视频和音频）
+    public static bool UsesFfmpeg(this Platform p) => p is Platform.Other or Platform.Instagram;
 }
 
 /// <summary>一个可下载的清晰度选项</summary>
@@ -35,7 +42,7 @@ public sealed class VideoCandidate
     public long Bitrate { get; init; }
     public bool? IsH264 { get; init; }          // null = 未知
     public string Label { get; init; } = "";
-    public string? YtdlpFormat { get; init; }   // TikTok / 其他来源：yt-dlp format_id
+    public string? YtdlpFormat { get; init; }   // TikTok / Instagram / 其他来源：yt-dlp format_id（Instagram 可能是「视频+音频」）
     public List<Uri> Urls { get; init; } = new(); // 抖音：直链（按顺序尝试）
 
     public long Pixels => (long)Width * Height;
@@ -94,6 +101,8 @@ public sealed class VideoInfo
                 Platform.Douyin => Album == null ? "抖音视频" : "抖音图集",
                 Platform.TikTok => "TikTok视频",
                 Platform.Kuaishou => "快手视频",
+                Platform.X => Album == null ? "X视频" : "X图片",
+                Platform.Instagram => Album == null ? "Instagram视频" : "Instagram图片",
                 _ => "视频",
             };
         }
@@ -333,15 +342,17 @@ public sealed class AlbumItem
     /// 视频时长（秒）；没有视频或抖音没给时为 null
     public double? Duration { get; init; }
     public bool HasVideo => VideoUrls.Count > 0;
+    /// X、Instagram 多图帖子里的视频只有视频、没有单独的图片
+    public bool HasImage => ImageUrls.Count > 0;
     /// 这一项会存成几个文件
-    public int FileCount => HasVideo ? 2 : 1;
+    public int FileCount => (HasImage ? 1 : 0) + (HasVideo ? 1 : 0);
     /// 「图片」「实况 0:03」「短视频 0:05」
     public string KindText
     {
         get
         {
             if (!HasVideo) return "图片";
-            var kind = IsLivePhoto ? "实况" : "短视频";
+            var kind = IsLivePhoto ? "实况" : HasImage ? "短视频" : "视频";
             if (Duration is not double d || d <= 0) return kind;
             int s = Math.Max(1, (int)d);
             return $"{kind} {s / 60}:{s % 60:00}";
@@ -354,6 +365,8 @@ public sealed class ImageAlbum
     public List<AlbumItem> Items { get; init; } = new();
     /// 作品背景音乐；没有时为空
     public List<Uri> MusicUrls { get; init; } = new();
+    /// 下载图片和视频时带的 Referer（抖音还带登录网页的 cookie）；X、Instagram 为 null：不带 Referer、不带 cookie
+    public string? Referer { get; init; } = "https://www.douyin.com/";
 
     public int LiveCount => Items.Count(i => i.HasVideo && i.IsLivePhoto);
     public int ClipCount => Items.Count(i => i.HasVideo && !i.IsLivePhoto);
@@ -364,6 +377,12 @@ public sealed class ImageAlbum
     {
         get
         {
+            int videoOnly = Items.Count(i => !i.HasImage);
+            if (videoOnly > 0)
+            {
+                int images = Items.Count - videoOnly;
+                return images > 0 ? $"共 {Items.Count} 项（图片 {images} 张、视频 {videoOnly} 段）" : $"共 {videoOnly} 段视频";
+            }
             var parts = new List<string>();
             if (LiveCount > 0) parts.Add($"实况 {LiveCount} 段");
             if (ClipCount > 0) parts.Add($"短视频 {ClipCount} 段");

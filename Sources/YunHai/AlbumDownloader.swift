@@ -12,22 +12,26 @@ struct AlbumItem: Sendable {
     /// 视频时长（秒）；没有视频或抖音没给时为 nil
     var duration: Double?
     /// 这一项会存成几个文件
-    var fileCount: Int { hasVideo ? 2 : 1 }
+    var fileCount: Int { (hasImage ? 1 : 0) + (hasVideo ? 1 : 0) }
     /// 「图片」「实况 0:03」「短视频 0:05」
     var kindText: String {
         guard hasVideo else { return "图片" }
-        let kind = isLivePhoto ? "实况" : "短视频"
+        let kind = isLivePhoto ? "实况" : (hasImage ? "短视频" : "视频")
         guard let duration, duration > 0 else { return kind }
         let s = max(1, Int(duration))
         return kind + String(format: " %d:%02d", s / 60, s % 60)
     }
     var hasVideo: Bool { !videoURLs.isEmpty }
+    /// X、Instagram 多图帖子里的视频只有视频、没有单独的图片
+    var hasImage: Bool { !imageURLs.isEmpty }
 }
 
 struct ImageAlbum {
     var items: [AlbumItem]
     /// 作品背景音乐；没有时为空
     var musicURLs: [URL]
+    /// 下载图片和视频时带的 Referer；X、Instagram 不需要（nil）
+    var referer: String? = "https://www.douyin.com/"
 
     /// 真正的实况图
     var liveCount: Int { items.filter { $0.hasVideo && $0.isLivePhoto }.count }
@@ -42,6 +46,11 @@ struct ImageAlbum {
         var parts: [String] = []
         if liveCount > 0 { parts.append("实况 \(liveCount) 段") }
         if clipCount > 0 { parts.append("短视频 \(clipCount) 段") }
+        let videoOnly = items.filter { !$0.hasImage }.count
+        if videoOnly > 0 {
+            let images = items.count - videoOnly
+            return images > 0 ? "共 \(items.count) 项（图片 \(images) 张、视频 \(videoOnly) 段）" : "共 \(videoOnly) 段视频"
+        }
         return "图集 \(items.count) 张" + (parts.isEmpty ? "" : "（含\(parts.joined(separator: "、"))）")
     }
 }
@@ -101,8 +110,8 @@ enum AlbumDownloader {
         defer { try? FileManager.default.removeItem(at: temp) }
 
         // 只有一张图、没有实况：直接存成「描述.jpg」
-        if album.fileCount == 1, let item = album.items.first {
-            let file = try await fetch(item.imageURLs, to: temp.appendingPathComponent("image"))
+        if album.fileCount == 1, let item = album.items.first, item.hasImage {
+            let file = try await fetch(item.imageURLs, to: temp.appendingPathComponent("image"), referer: album.referer)
             let d = try FileNaming.uniqueDestination(baseName: info.fileBaseName, exts: [imageExt(file)], in: dir)
             try move(file, to: d.url)
             progress(1, 1)
@@ -121,7 +130,7 @@ enum AlbumDownloader {
             if item.hasVideo && item.isLivePhoto {
                 own = [Job(kind: .live, name: name, item: item)]
             } else {
-                own = [Job(kind: .image, name: name, item: item)]
+                own = item.hasImage ? [Job(kind: .image, name: name, item: item)] : []
                 if item.hasVideo { own.append(Job(kind: .video, name: name, item: item)) }
             }
             for job in own {
@@ -217,7 +226,8 @@ enum AlbumDownloader {
                 let job = jobs[next]
                 let tmp = job.kind == .live ? liveTemp.appendingPathComponent(job.name) : temp.appendingPathComponent("\(next)")
                 next += 1
-                group.addTask { await run(job, temp: tmp) }
+                let referer = album.referer
+                group.addTask { await run(job, temp: tmp, referer: referer) }
             }
             for _ in 0..<maxConcurrent { addNext() }
             for await r in group {
@@ -266,11 +276,11 @@ enum AlbumDownloader {
     }
 
     /// 下载一份内容到临时目录；实况另外配成一对
-    private static func run(_ job: Job, temp: URL) async -> Outcome {
+    private static func run(_ job: Job, temp: URL, referer: String?) async -> Outcome {
         var out = Outcome(job: job)
         func download(_ urls: [URL], _ suffix: String) async -> URL? {
             do {
-                return try await fetch(urls, to: temp.appendingPathExtension(suffix))
+                return try await fetch(urls, to: temp.appendingPathExtension(suffix), referer: referer)
             } catch {
                 out.errors.append(error)
                 return nil
@@ -301,7 +311,7 @@ enum AlbumDownloader {
     static func downloadMusic(info: VideoInfo, album: ImageAlbum, in dir: URL? = nil) async throws -> Result {
         let temp = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: temp) }
-        var file = try await fetch(album.musicURLs, to: temp.appendingPathComponent("music"))
+        var file = try await fetch(album.musicURLs, to: temp.appendingPathComponent("music"), referer: album.referer)
         var ext = audioExt(file)
         if ext == "m4a" {
             // AVFoundation 靠扩展名识别格式；如果是带画面的 mp4，只取音轨
@@ -326,14 +336,14 @@ enum AlbumDownloader {
     // MARK: - 单个文件
 
     /// 依次尝试所有地址，整轮失败后稍等再来，至少 maxAttempts 轮
-    private static func fetch(_ urls: [URL], to dest: URL) async throws -> URL {
+    private static func fetch(_ urls: [URL], to dest: URL, referer: String?) async throws -> URL {
         var lastError: Error = DownloadError(reason: DownloadErrorText.other)
         guard !urls.isEmpty else { throw lastError }
         for attempt in 1...maxAttempts {
             for url in urls {
                 try Task.checkCancellation()
                 var req = URLRequest(url: url)
-                req.setValue("https://www.douyin.com/", forHTTPHeaderField: "Referer")
+                if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
                 req.setValue(safariUserAgent, forHTTPHeaderField: "User-Agent")
                 do {
                     return try await HTTPDownloader.download(req, to: dest, progress: { _ in })

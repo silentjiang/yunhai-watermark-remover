@@ -23,8 +23,9 @@ final class AlbumThumbnails: ObservableObject {
                 guard next < missing.count, !Task.isCancelled else { return }
                 let i = missing[next]
                 let urls = album.items[i].thumbnailURLs
+                let referer = album.referer
                 next += 1
-                group.addTask { (i, await Self.fetch(urls, session: session)) }
+                group.addTask { (i, await Self.fetch(urls, referer: referer, session: session)) }
             }
             for _ in 0..<Self.maxConcurrent { addNext() }
             for await (i, image) in group {
@@ -34,11 +35,11 @@ final class AlbumThumbnails: ObservableObject {
         }
     }
 
-    nonisolated private static func fetch(_ urls: [URL], session: URLSession) async -> CGImage? {
+    nonisolated private static func fetch(_ urls: [URL], referer: String?, session: URLSession) async -> CGImage? {
         for url in urls {
             if Task.isCancelled { return nil }
             var req = URLRequest(url: url)
-            req.setValue("https://www.douyin.com/", forHTTPHeaderField: "Referer")
+            if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
             req.setValue(safariUserAgent, forHTTPHeaderField: "User-Agent")
             req.timeoutInterval = 20
             guard let (data, resp) = try? await session.data(for: req),

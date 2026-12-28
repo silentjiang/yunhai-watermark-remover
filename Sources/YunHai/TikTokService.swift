@@ -94,7 +94,7 @@ enum TikTokService {
         // yt-dlp 的输出模板里 % 有特殊含义
         let template = dest.path.replacingOccurrences(of: "%", with: "%%")
         let fmt = formatArgs ?? ["-f", formatID]
-        let extra = info.platform == .other ? ffmpegArgs() : []
+        let extra = info.platform.usesFFmpeg ? ffmpegArgs() : []
         let args = fmt + extra + ["--no-playlist", "--no-warnings", "--no-part",
                     "--newline", "--progress-template", "download:%(progress._percent_str)s",
                     "-o", template, info.pageURL.absoluteString]

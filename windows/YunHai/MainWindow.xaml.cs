@@ -328,6 +328,14 @@ public partial class MainWindow : Window
             {
                 result = await KuaishouService.FetchInfo(url, cts.Token);
             }
+            else if (platform == Platform.X)
+            {
+                result = await XService.FetchInfo(url, cts.Token);
+            }
+            else if (platform == Platform.Instagram)
+            {
+                result = await InstagramService.FetchInfo(url, cts.Token);
+            }
             else if (platform == Platform.TikTok)
             {
                 result = await TikTokService.FetchInfo(url, cts.Token);
@@ -444,10 +452,15 @@ public partial class MainWindow : Window
                     await TikTokService.Download(info, cand.YtdlpFormat, videoPath, onProgress, ct,
                         TikTokService.OtherVideoArgs(Prefs.QualityMode == QualityMode.PreferH264));
             }
+            else if (cand.YtdlpFormat != null && info.Platform == Platform.Instagram)
+                await TikTokService.Download(info, cand.YtdlpFormat, videoPath, onProgress, ct,
+                    new[] { "-f", cand.YtdlpFormat, "--merge-output-format", "mp4" });
             else if (cand.YtdlpFormat != null)
                 await TikTokService.Download(info, cand.YtdlpFormat, videoPath, onProgress, ct);
             else if (info.Platform == Platform.Kuaishou)
                 await KuaishouService.Download(cand.Urls, videoPath, onProgress, ct);
+            else if (info.Platform == Platform.X)
+                await XService.Download(cand.Urls, videoPath, onProgress, ct);
             else
                 await DouyinService.Download(cand.Urls, videoPath, DouyinWebFetcher.UserAgent, DouyinWebFetcher.CookieHeader, onProgress, ct);
             ct.ThrowIfCancellationRequested();

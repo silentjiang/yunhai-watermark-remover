@@ -4,7 +4,7 @@ import AppKit
 /// --items：只下载这些编号（从 1 开始），并试着加载全部缩略图；不下载背景音乐。
 /// --fake-photos ok|denied|fail|mixed：用假的「照片」测试实况的存放逻辑；不写时等于关闭自动存入。
 /// 任何情况下都不碰系统「照片」图库。
-/// 不显示任何窗口，用临时网页会话；目前只下载抖音图集，视频作品只解析不下载。
+/// 不显示任何窗口，用临时网页会话；抖音只下载图集（视频作品只解析不下载）；快手、X、Instagram 解析并下载。
 enum SelfTest {
     static func arguments() -> (link: String, out: String, items: String?)? {
         let a = CommandLine.arguments
@@ -35,6 +35,10 @@ enum SelfTest {
         let start = Date()
         if let url = LinkParser.firstURL(in: link), Platform.detect(url) == .kuaishou {
             try await testKuaishou(url, dir: dir, start: start)
+            return
+        }
+        if let url = LinkParser.firstURL(in: link), let p = Platform.detect(url), p == .x || p == .instagram {
+            try await testSocial(url, platform: p, dir: dir, start: start)
             return
         }
         guard let url = LinkParser.firstURL(in: link), Platform.detect(url) == .douyin else {
@@ -129,5 +133,51 @@ enum SelfTest {
             print("\(mode.title)：\(c.resolutionText) → \(dest.lastPathComponent)（\(size) 字节）")
         }
         print("文件名主体：\(info.fileBaseName)")
+    }
+
+    /// X / Instagram：解析；多图帖子下载全部，视频按「最高画质」「优先 H.264」各下载一个（相同就只下一次）
+    @MainActor private static func testSocial(_ url: URL, platform: Platform, dir: URL, start: Date) async throws {
+        let info = platform == .x ? try await XService.fetchInfo(url: url) : try await InstagramService.fetchInfo(url: url)
+        print("\(platform.rawValue) ID \(info.id)，解析用时 \(Int(Date().timeIntervalSince(start))) 秒")
+        print("描述：\(info.title)")
+        print("文件名主体：\(info.fileBaseName)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let album = info.album {
+            print(album.summary)
+            for (i, item) in album.items.enumerated() {
+                print("  第 \(i + 1) 项 \(item.kindText)：\((item.imageURLs + item.videoURLs).first?.absoluteString.prefix(100) ?? "")")
+            }
+            let thumbs = AlbumThumbnails()
+            await thumbs.load(album)
+            print("缩略图：加载 \(thumbs.images.count)/\(album.items.count)")
+            let r = try await AlbumDownloader.downloadAll(info: info, album: album, in: dir) { _, _ in }
+            print("保存到：\(r.folder?.lastPathComponent ?? "（单个文件）")")
+            printFiles(r.files)
+            print("成功 \(r.files.count)，已存在 \(r.existing.count)，失败 \(r.failedCount)")
+            if r.failedCount > 0 { throw AppError("有 \(r.failedCount) 个文件下载失败：\(r.lastError?.reason ?? "")") }
+            return
+        }
+        for c in info.candidates {
+            print("  \(c.label) \(c.resolutionText) H.264=\(c.isH264.map(String.init) ?? "未知") \(c.bitrate / 1000)kbps")
+        }
+        var done: Set<String> = []
+        for mode in [QualityMode.highest, .preferH264] {
+            guard let c = info.best(mode) else { continue }
+            let key = c.label + c.resolutionText
+            guard !done.contains(key) else { print("\(mode.title)：和上面相同"); continue }
+            done.insert(key)
+            let dest = dir.appendingPathComponent("\(platform.rawValue)-\(mode.rawValue).mp4")
+            try? FileManager.default.removeItem(at: dest)
+            switch c.source {
+            case .urls(let urls):
+                _ = try await XService.download(urls: urls, to: dest) { _ in }
+            case .ytdlpFormat(let spec):
+                _ = try await TikTokService.download(info: info, formatID: spec,
+                                                     formatArgs: ["-f", spec, "--merge-output-format", "mp4"],
+                                                     to: dest) { _ in }
+            }
+            let size = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int) ?? 0
+            print("\(mode.title)：\(c.label) \(c.resolutionText) → \(dest.lastPathComponent)（\(size) 字节）")
+        }
     }
 }

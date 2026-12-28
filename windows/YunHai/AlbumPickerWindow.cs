@@ -242,7 +242,7 @@ public sealed class AlbumPickerWindow : Window
             try { await gate.WaitAsync(ct); } catch { return; }
             try
             {
-                var bmp = await Fetch(_album.Items[i].ThumbnailUrls, ct);
+                var bmp = await Fetch(_album.Items[i].ThumbnailUrls, _album.Referer, ct);
                 if (ct.IsCancellationRequested) return;
                 if (bmp != null)
                 {
@@ -256,7 +256,7 @@ public sealed class AlbumPickerWindow : Window
         await Task.WhenAll(tasks);
     }
 
-    static async Task<BitmapImage?> Fetch(List<Uri> urls, CancellationToken ct)
+    static async Task<BitmapImage?> Fetch(List<Uri> urls, string? referer, CancellationToken ct)
     {
         foreach (var url in urls)
         {
@@ -264,7 +264,7 @@ public sealed class AlbumPickerWindow : Window
             try
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                req.Headers.TryAddWithoutValidation("Referer", "https://www.douyin.com/");
+                if (referer != null) req.Headers.TryAddWithoutValidation("Referer", referer);
                 req.Headers.TryAddWithoutValidation("User-Agent", DouyinWebFetcher.UserAgent);
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 cts.CancelAfter(TimeSpan.FromSeconds(20));

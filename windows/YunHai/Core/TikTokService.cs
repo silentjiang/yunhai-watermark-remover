@@ -79,7 +79,7 @@ public static class TikTokService
     }
 
     /// 其他来源的 yt-dlp 参数：内置 ffmpeg 位置
-    static async Task<string[]> FfmpegArgs()
+    public static async Task<string[]> FfmpegArgs()
     {
         var p = await FfmpegPath();
         return p == null ? Array.Empty<string>() : new[] { "--ffmpeg-location", p };
@@ -171,7 +171,7 @@ public static class TikTokService
         {
             var tmpFile = Path.Combine(tmpDir, "media" + Path.GetExtension(dest));
             var args = new List<string>(formatArgs ?? new[] { "-f", formatId });
-            if (info.Platform == Platform.Other) args.AddRange(await FfmpegArgs());
+            if (info.Platform.UsesFfmpeg()) args.AddRange(await FfmpegArgs());
             args.AddRange(new[] { "--no-playlist", "--no-warnings", "--no-part", "--encoding", "utf-8",
                 "--newline", "--progress-template", "download:%(progress._percent_str)s",
                 "-o", tmpFile, info.PageUrl.ToString() });

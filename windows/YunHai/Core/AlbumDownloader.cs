@@ -43,9 +43,9 @@ public static class AlbumDownloader
         try
         {
             // 只有一张图、没有视频：直接存成「描述.jpg」
-            if (album.FileCount() == 1 && album.Items.Count == 1)
+            if (album.FileCount() == 1 && album.Items.Count == 1 && album.Items[0].HasImage)
             {
-                var file = await Fetch(album.Items[0].ImageUrls, Path.Combine(temp, "image"), userAgent, cookies, ct);
+                var file = await Fetch(album.Items[0].ImageUrls, Path.Combine(temp, "image"), album, userAgent, cookies, ct);
                 var d = FileNaming.UniqueDestination(info.FileBaseName, new[] { ImageExt(file) });
                 Move(file, d.Primary);
                 progress(1, 1);
@@ -64,7 +64,8 @@ public static class AlbumDownloader
                 if (only != null && !only.Contains(i)) continue;
                 var item = album.Items[i];
                 var name = (i + 1).ToString().PadLeft(digits, '0');
-                var own = new List<Job> { new(Kind.Image, name, item) };
+                var own = new List<Job>();
+                if (item.HasImage) own.Add(new(Kind.Image, name, item));
                 if (item.HasVideo) own.Add(new(Kind.Video, name, item));
                 foreach (var job in own)
                 {
@@ -86,8 +87,8 @@ public static class AlbumDownloader
                 {
                     var tmp = Path.Combine(temp, n.ToString());
                     var file = job.Kind == Kind.Image
-                        ? await Fetch(job.Item.ImageUrls, tmp + ".image", userAgent, cookies, ct)
-                        : await Fetch(job.Item.VideoUrls, tmp + ".mp4", userAgent, cookies, ct);
+                        ? await Fetch(job.Item.ImageUrls, tmp + ".image", album, userAgent, cookies, ct)
+                        : await Fetch(job.Item.VideoUrls, tmp + ".mp4", album, userAgent, cookies, ct);
                     var ext = job.Kind == Kind.Image ? ImageExt(file) : "mp4";
                     var dest = Path.Combine(folder, $"{job.Name}.{ext}");
                     lock (lockObj)
@@ -147,7 +148,7 @@ public static class AlbumDownloader
         var temp = MakeTempDir();
         try
         {
-            var file = await Fetch(album.MusicUrls, Path.Combine(temp, "music"), userAgent, cookies, ct);
+            var file = await Fetch(album.MusicUrls, Path.Combine(temp, "music"), album, userAgent, cookies, ct);
             var ext = AudioExt(file);
             if (ext == "m4a")
             {
@@ -183,7 +184,8 @@ public static class AlbumDownloader
     }
 
     /// 依次尝试所有地址，整轮失败后稍等再来，共 MaxAttempts 轮
-    static async Task<string> Fetch(List<Uri> urls, string dest, string userAgent, string cookies, CancellationToken ct)
+    /// album.Referer 为 null（X、Instagram）时不带 Referer、不带抖音 cookie
+    static async Task<string> Fetch(List<Uri> urls, string dest, ImageAlbum album, string userAgent, string cookies, CancellationToken ct)
     {
         if (urls.Count == 0) throw new DownloadError(DownloadErrorText.Other);
         Exception last = new DownloadError(DownloadErrorText.Other);
@@ -191,7 +193,10 @@ public static class AlbumDownloader
         {
             try
             {
-                await DouyinService.Download(urls, dest, userAgent, cookies, _ => { }, ct);
+                if (album.Referer == null)
+                    await XService.DirectDownload(urls, dest, null, XService.UserAgent, _ => { }, ct);
+                else
+                    await DouyinService.Download(urls, dest, userAgent, cookies, _ => { }, ct);
                 return dest;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
