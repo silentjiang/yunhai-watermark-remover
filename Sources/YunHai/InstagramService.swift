@@ -36,7 +36,8 @@ enum InstagramService {
         for _ in 0..<6 {
             try Task.checkCancellation()
             var req = URLRequest(url: current)
-            req.setValue(safariUserAgent, forHTTPHeaderField: "User-Agent")
+            // 不能用浏览器标识：Instagram 对它返回 200 的网页，不给 302 跳转（实测 2026-12-28）
+            req.setValue("YunHai", forHTTPHeaderField: "User-Agent")
             let resp: URLResponse
             do {
                 (_, resp) = try await session.data(for: req)
@@ -109,8 +110,11 @@ enum InstagramService {
     static func candidates(_ obj: [String: Any]) -> [VideoCandidate] {
         let formats = (obj["formats"] as? [[String: Any]]) ?? []
         var playable: [VideoCandidate] = [], others: [VideoCandidate] = []
+        var seenURLs = Set<String>()
         for f in formats {
             guard let fid = f["format_id"] as? String else { continue }
+            // 实测几个完整 mp4 格式（1/2/3）是同一个文件，只留一个
+            if let u = f["url"] as? String, !seenURLs.insert(u).inserted { continue }
             let vcodec = (f["vcodec"] as? String) ?? ""
             let acodec = (f["acodec"] as? String) ?? ""
             if vcodec == "none" { continue }   // 纯音频

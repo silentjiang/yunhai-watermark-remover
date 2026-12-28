@@ -43,7 +43,8 @@ public static class InstagramService
             for (int i = 0; i < 6; i++)
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, current);
-                req.Headers.TryAddWithoutValidation("User-Agent", XService.UserAgent);
+                // 不能用浏览器标识：Instagram 对它返回 200 的网页，不给 302 跳转（Mac 版实测 2026-12-28）
+                req.Headers.TryAddWithoutValidation("User-Agent", "YunHai");
                 using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
                 var loc = resp.Headers.Location;
                 if ((int)resp.StatusCode is < 300 or >= 400 || loc == null) break;
@@ -111,10 +112,13 @@ public static class InstagramService
         var playable = new List<VideoCandidate>();
         var others = new List<VideoCandidate>();
         if (!o.TryGetProperty("formats", out var formats) || formats.ValueKind != JsonValueKind.Array) return playable;
+        var seenUrls = new HashSet<string>();
         foreach (var f in formats.EnumerateArray())
         {
             var fid = S(f, "format_id");
             if (fid == null) continue;
+            // 实测几个完整 mp4 格式（1/2/3）是同一个文件，只留一个
+            if (S(f, "url") is string fu && !seenUrls.Add(fu)) continue;
             var vcodec = S(f, "vcodec");
             var acodec = S(f, "acodec");
             if (vcodec == "none") continue;   // 纯音频
