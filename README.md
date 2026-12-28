@@ -2,6 +2,8 @@
 
 一个开源、免费的 macOS / Windows 小工具：粘贴抖音 / 快手 / TikTok / X / Instagram 的分享文字，解析出视频信息，下载**无水印**的原始视频到本地。其他网站的链接（如 B 站）也会尝试解析下载，但不保证去水印。
 
+> 更新日志：[简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
+
 > **Windows 版**（Windows 10 / 11，x64 和 ARM64）见 [windows/](windows/README.md)，使用前请看 [Windows 使用说明](windows/Windows使用说明.md)。
 
 ## 功能
