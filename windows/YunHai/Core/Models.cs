@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace YunHai;
 
-public enum Platform { Douyin, TikTok, Other }
+public enum Platform { Douyin, TikTok, Kuaishou, Other }
 
 public static class PlatformExt
 {
@@ -12,6 +12,7 @@ public static class PlatformExt
     {
         Platform.Douyin => "抖音",
         Platform.TikTok => "TikTok",
+        Platform.Kuaishou => "快手",
         _ => "其他来源",
     };
 
@@ -21,6 +22,7 @@ public static class PlatformExt
         bool Matches(string d) => host == d || host.EndsWith("." + d);
         if (Matches("douyin.com") || Matches("iesdouyin.com")) return Platform.Douyin;
         if (Matches("tiktok.com")) return Platform.TikTok;
+        if (Matches("kuaishou.com") || Matches("gifshow.com") || Matches("chenzhongtech.com")) return Platform.Kuaishou;
         return null;
     }
 }
@@ -91,6 +93,7 @@ public sealed class VideoInfo
             {
                 Platform.Douyin => Album == null ? "抖音视频" : "抖音图集",
                 Platform.TikTok => "TikTok视频",
+                Platform.Kuaishou => "快手视频",
                 _ => "视频",
             };
         }

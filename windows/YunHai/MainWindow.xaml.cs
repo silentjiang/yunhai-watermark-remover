@@ -324,7 +324,11 @@ public partial class MainWindow : Window
         try
         {
             VideoInfo result;
-            if (platform == Platform.TikTok)
+            if (platform == Platform.Kuaishou)
+            {
+                result = await KuaishouService.FetchInfo(url, cts.Token);
+            }
+            else if (platform == Platform.TikTok)
             {
                 result = await TikTokService.FetchInfo(url, cts.Token);
             }
@@ -442,6 +446,8 @@ public partial class MainWindow : Window
             }
             else if (cand.YtdlpFormat != null)
                 await TikTokService.Download(info, cand.YtdlpFormat, videoPath, onProgress, ct);
+            else if (info.Platform == Platform.Kuaishou)
+                await KuaishouService.Download(cand.Urls, videoPath, onProgress, ct);
             else
                 await DouyinService.Download(cand.Urls, videoPath, DouyinWebFetcher.UserAgent, DouyinWebFetcher.CookieHeader, onProgress, ct);
             ct.ThrowIfCancellationRequested();

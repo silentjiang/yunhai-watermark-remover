@@ -3,6 +3,7 @@ import Foundation
 enum Platform: String {
     case douyin = "抖音"
     case tiktok = "TikTok"
+    case kuaishou = "快手"
     /// 其他网站：用内置 yt-dlp 尝试解析
     case other = "其他来源"
 
@@ -11,6 +12,7 @@ enum Platform: String {
         func matches(_ d: String) -> Bool { host == d || host.hasSuffix("." + d) }
         if matches("douyin.com") || matches("iesdouyin.com") { return .douyin }
         if matches("tiktok.com") { return .tiktok }
+        if matches("kuaishou.com") || matches("gifshow.com") || matches("chenzhongtech.com") { return .kuaishou }
         return nil
     }
 }
@@ -69,6 +71,7 @@ struct VideoInfo {
         switch platform {
         case .douyin: return album == nil ? "抖音视频" : "抖音图集"
         case .tiktok: return "TikTok视频"
+        case .kuaishou: return "快手视频"
         case .other: return "视频"
         }
     }

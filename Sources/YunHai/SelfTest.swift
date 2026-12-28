@@ -33,6 +33,10 @@ enum SelfTest {
 
     @MainActor private static func test(link: String, dir: URL, items: String?) async throws {
         let start = Date()
+        if let url = LinkParser.firstURL(in: link), Platform.detect(url) == .kuaishou {
+            try await testKuaishou(url, dir: dir, start: start)
+            return
+        }
         guard let url = LinkParser.firstURL(in: link), Platform.detect(url) == .douyin else {
             throw AppError("不是抖音链接")
         }
@@ -102,5 +106,28 @@ enum SelfTest {
             let size = (try? FileManager.default.attributesOfItem(atPath: f.path)[.size] as? Int) ?? 0
             print("  \(f.lastPathComponent)\t\(size)")
         }
+    }
+
+    /// 快手：解析，列出各清晰度，再按「最高画质」「优先 H.264」各下载一个（相同就只下一次）
+    @MainActor private static func testKuaishou(_ url: URL, dir: URL, start: Date) async throws {
+        let info = try await KuaishouService.fetchInfo(url: url)
+        print("快手 ID \(info.id)，解析用时 \(Int(Date().timeIntervalSince(start))) 秒")
+        print("标题：\(info.title)")
+        print("封面：\(info.coverURL?.absoluteString.prefix(80) ?? "无")")
+        for c in info.candidates {
+            print("  \(c.label) \(c.resolutionText) H.264=\(c.isH264.map(String.init) ?? "未知") \(c.bitrate)kbps")
+        }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var done: Set<String> = []
+        for mode in [QualityMode.highest, .preferH264] {
+            guard let c = info.best(mode), case .urls(let urls) = c.source, !done.contains(c.label + c.resolutionText) else { continue }
+            done.insert(c.label + c.resolutionText)
+            let dest = dir.appendingPathComponent("\(mode.rawValue)-\(c.label).mp4")
+            try? FileManager.default.removeItem(at: dest)
+            _ = try await KuaishouService.download(urls: urls, to: dest) { _ in }
+            let size = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int) ?? 0
+            print("\(mode.title)：\(c.resolutionText) → \(dest.lastPathComponent)（\(size) 字节）")
+        }
+        print("文件名主体：\(info.fileBaseName)")
     }
 }

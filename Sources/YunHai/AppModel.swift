@@ -93,6 +93,8 @@ final class AppModel: ObservableObject {
                         self.showParseFailedAlert = true
                         return
                     }
+                case .kuaishou:
+                    result = try await KuaishouService.fetchInfo(url: url)
                 case .douyin:
                     result = try await DouyinService.fetchInfo(url: url) { [weak self] in
                         self?.statusText = "抖音可能需要验证，请在弹出的窗口里完成滑块，完成后会自动继续。"
@@ -301,6 +303,8 @@ final class AppModel: ObservableObject {
                     }
                 case .ytdlpFormat(let fid):
                     _ = try await TikTokService.download(info: info, formatID: fid, to: videoPath, progress: onProgress)
+                case .urls(let urls) where info.platform == .kuaishou:
+                    _ = try await KuaishouService.download(urls: urls, to: videoPath, progress: onProgress)
                 case .urls(let urls):
                     _ = try await DouyinService.download(urls: urls, to: videoPath, progress: onProgress)
                 }
